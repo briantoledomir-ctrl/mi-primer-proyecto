@@ -70,34 +70,91 @@ function cueProgress(cues, time) {
   return cues.length - 1;
 }
 
-// Fit another language's lines onto the video's real timeline so they
-// stay with the spoken words instead of using a different language's clock.
-function remapCuesToTimeline(cues, timeline) {
-  if (!cues.length) return [];
-  if (!timeline.length) return cues.map((cue) => ({ ...cue }));
+function masterWordTimes(cues) {
+  const words = [];
+  for (const cue of cues) {
+    const parts = splitWords(cue.text);
+    parts.forEach((_, wordAt) => {
+      const start = wordStartTime(cue, wordAt);
+      const end = wordAt + 1 < parts.length ? wordStartTime(cue, wordAt + 1) : cue.end;
+      words.push({ start, end: Math.max(end, start + 0.05) });
+    });
+  }
+  return words;
+}
 
-  const start = timeline[0].start;
-  const end = Math.max(timeline[timeline.length - 1].end, start + 0.2);
-  const duration = end - start;
-  const rawDurations = cues.map((cue) => Math.max(0.05, Number(cue.end) - Number(cue.start) || 0));
-  const rawSum = rawDurations.reduce((sum, value) => sum + value, 0);
-  const weights =
-    rawSum > 0.5
-      ? rawDurations
-      : cues.map((cue) => Math.max(8, String(cue.text || "").length));
-  const total = weights.reduce((sum, value) => sum + value, 0) || 1;
+function allWords(cues) {
+  const words = [];
+  cues.forEach((cue, cueIndex) => {
+    splitWords(cue.text).forEach((word, wordIndex) => {
+      words.push({ cueIndex, wordIndex, word: cleanWord(word) || word });
+    });
+  });
+  return words;
+}
 
-  let cursor = start;
-  return cues.map((cue, index) => {
-    const span = (weights[index] / total) * duration;
-    const cueStart = cursor;
-    cursor += span;
+// Map another language onto the spoken video by matching word progress,
+// so English and Spanish stay on the same part of the talk.
+function remapCuesByWordProgress(slaveCues, masterCues) {
+  if (!slaveCues.length) return [];
+  if (!masterCues.length) return slaveCues.map((cue) => ({ ...cue }));
+
+  const masterWords = masterWordTimes(masterCues);
+  const slaveWords = allWords(slaveCues);
+  if (!masterWords.length || !slaveWords.length) {
+    return slaveCues.map((cue) => ({ ...cue }));
+  }
+
+  const timed = slaveCues.map((cue) => ({
+    ...cue,
+    start: Number.POSITIVE_INFINITY,
+    end: 0,
+  }));
+
+  slaveWords.forEach((slave, index) => {
+    const ratio = slaveWords.length === 1 ? 0 : index / (slaveWords.length - 1);
+    const masterIndex = Math.min(
+      masterWords.length - 1,
+      Math.round(ratio * (masterWords.length - 1)),
+    );
+    const master = masterWords[masterIndex];
+    const cue = timed[slave.cueIndex];
+    cue.start = Math.min(cue.start, master.start);
+    cue.end = Math.max(cue.end, master.end);
+  });
+
+  return timed.map((cue, index) => {
+    const start = Number.isFinite(cue.start) ? cue.start : masterCues[0].start;
+    const end = cue.end > start ? cue.end : start + 0.25;
     return {
-      ...cue,
-      start: cueStart,
-      end: index === cues.length - 1 ? end : cursor,
+      ...slaveCues[index],
+      start,
+      end: index === timed.length - 1 ? Math.max(end, masterCues[masterCues.length - 1].end) : end,
     };
   });
+}
+
+function parallelMeaning(language, cueIndex, wordIndex, englishCues, spanishCues) {
+  const source = language === "en" ? englishCues : spanishCues;
+  const target = language === "en" ? spanishCues : englishCues;
+  const sourceCue = source[cueIndex];
+  if (!sourceCue || !target.length) return "";
+
+  const at = wordStartTime(sourceCue, wordIndex);
+  let targetIndex = activeCueIndex(target, at + 0.01);
+  if (targetIndex < 0) targetIndex = activeCueIndex(target, at);
+  if (targetIndex < 0) targetIndex = Math.min(cueIndex, target.length - 1);
+  const targetCue = target[targetIndex];
+  if (!targetCue) return "";
+
+  const sourceWords = splitWords(sourceCue.text);
+  const targetWords = splitWords(targetCue.text);
+  if (!targetWords.length) return "";
+  if (!sourceWords.length) return cleanWord(targetWords[0]) || targetWords[0];
+
+  const ratio = sourceWords.length === 1 ? 0 : wordIndex / (sourceWords.length - 1);
+  const targetWordAt = Math.min(targetWords.length - 1, Math.round(ratio * (targetWords.length - 1)));
+  return cleanWord(targetWords[targetWordAt]) || targetWords[targetWordAt];
 }
 
 function speakWord(word, lang) {
@@ -109,18 +166,57 @@ function speakWord(word, lang) {
   window.speechSynthesis.speak(utterance);
 }
 
-function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, bubble }) {
+function wordProgressInCues(cues, time) {
+  const words = masterWordTimes(cues);
+  if (!words.length) return 0;
+  if (time <= words[0].start) return 0;
+  for (let i = 0; i < words.length; i += 1) {
+    if (time < words[i].end || i === words.length - 1) {
+      const span = Math.max(0.05, words[i].end - words[i].start);
+      const local = Math.min(0.999, Math.max(0, (time - words[i].start) / span));
+      return i + local;
+    }
+  }
+  return words.length - 1;
+}
+
+function positionFromWordProgress(cues, wordProgress) {
+  const words = allWords(cues);
+  if (!words.length) return { cueIndex: -1, wordIndex: -1, progress: 0 };
+  const index = Math.min(words.length - 1, Math.max(0, wordProgress));
+  const current = words[Math.floor(index)];
+  const local = index - Math.floor(index);
+  return {
+    cueIndex: current.cueIndex,
+    wordIndex: current.wordIndex,
+    progress: current.cueIndex + local,
+  };
+}
+
+function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, bubble, syncWith }) {
   const viewportRef = useRef(null);
   const trackRef = useRef(null);
   const lineRefs = useRef([]);
   const offsetRef = useRef(0);
   const rafRef = useRef(0);
 
-  const started = time >= (cues[0]?.start ?? Number.POSITIVE_INFINITY);
-  const cueIndex = started ? activeCueIndex(cues, time) : -1;
+  const master = syncWith?.length ? syncWith : cues;
+  const started = time >= (master[0]?.start ?? Number.POSITIVE_INFINITY);
+  const masterWordProgress = started ? wordProgressInCues(master, time) : 0;
+  const masterWordCount = Math.max(1, allWords(master).length);
+  const slaveWordCount = Math.max(1, allWords(cues).length);
+  const mappedProgress = syncWith?.length
+    ? (masterWordProgress / masterWordCount) * slaveWordCount
+    : null;
+
+  const synced = mappedProgress == null ? null : positionFromWordProgress(cues, mappedProgress);
+  const cueIndex =
+    synced?.cueIndex ?? (started ? activeCueIndex(cues, time) : -1);
   const cue = cueIndex >= 0 ? cues[cueIndex] : null;
-  const wordIndex = cue ? activeWordIndex(cue, time) : -1;
-  const progress = started ? cueProgress(cues, time) : 0;
+  const wordIndex =
+    synced?.wordIndex ?? (cue ? activeWordIndex(cue, time) : -1);
+  const progress =
+    synced?.progress ?? (started ? cueProgress(cues, time) : 0);
 
   useEffect(() => {
     lineRefs.current = lineRefs.current.slice(0, cues.length);
@@ -256,7 +352,7 @@ export default function HomePage() {
     if (!native.length) return [];
     if (talk.spokenLanguage === "en") return native;
     const timeline = talk.cues?.length ? talk.cues : talk.spanishCues || [];
-    return remapCuesToTimeline(native, timeline);
+    return remapCuesByWordProgress(native, timeline);
   }, [talk]);
 
   const spanishCues = useMemo(() => {
@@ -273,7 +369,7 @@ export default function HomePage() {
     if (!native.length) return [];
     if (talk.spokenLanguage === "es" || talk.needsTranslation) return native;
     const timeline = talk.cues?.length ? talk.cues : talk.englishCues || [];
-    return remapCuesToTimeline(native, timeline);
+    return remapCuesByWordProgress(native, timeline);
   }, [talk, translations]);
 
   useEffect(() => {
@@ -400,19 +496,30 @@ export default function HomePage() {
     }
   }
 
-  async function handleWordTap({ key, word, language, start }) {
+  async function handleWordTap({ key, word, language, start, cueIndex, wordIndex }) {
     const cleaned = cleanWord(word);
     if (!cleaned) return;
 
     pauseAt(start);
     speakWord(cleaned, language);
 
-    const cacheKey = `${language}:${fold(cleaned)}`;
+    const cacheKey = `${language}:${fold(cleaned)}:${cueIndex}:${wordIndex}`;
     const cached = meaningCache[cacheKey];
     setSelectedKey(key);
     setBubble({ word: cleaned, meaning: cached || "…" });
 
     if (cached) return;
+
+    // Prefer the Church's official parallel captions over a generic dictionary.
+    const fromCaptions = parallelMeaning(language, cueIndex, wordIndex, englishCues, spanishCues);
+    if (fromCaptions) {
+      setMeaningCache((current) => ({ ...current, [cacheKey]: fromCaptions }));
+      setBubble({ word: cleaned, meaning: fromCaptions });
+      return;
+    }
+
+    const sourceCues = language === "en" ? englishCues : spanishCues;
+    const context = sourceCues[cueIndex]?.text || cleaned;
 
     try {
       const response = await fetch("/api/translate", {
@@ -420,6 +527,7 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text: cleaned,
+          context,
           langpair: language === "es" ? "es|en" : "en|es",
         }),
       });
@@ -498,6 +606,7 @@ export default function HomePage() {
               cues={englishCues}
               time={time}
               language="en"
+              syncWith={talk.spokenLanguage === "es" ? spanishCues : null}
               emptyText="No hay texto en inglés para este discurso."
               onWordTap={handleWordTap}
               selectedKey={selectedKey}
@@ -511,6 +620,7 @@ export default function HomePage() {
               cues={spanishCues}
               time={time}
               language="es"
+              syncWith={talk.spokenLanguage === "en" ? englishCues : null}
               emptyText={
                 talk.needsTranslation
                   ? "Traduciendo el español…"
