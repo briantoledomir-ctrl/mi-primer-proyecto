@@ -15,6 +15,12 @@ function splitWords(text) {
     .filter(Boolean);
 }
 
+function cleanWord(word) {
+  return String(word || "")
+    .replace(/^[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+|[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+$/g, "")
+    .trim();
+}
+
 function activeCueIndex(cues, time) {
   if (!cues.length) return -1;
   let found = -1;
@@ -40,13 +46,149 @@ function activeWordIndex(cue, time) {
   return words.length - 1;
 }
 
-function spanishAt(talk, time, cueIndex) {
-  if (talk.spokenLanguage === "es" && cueIndex >= 0) return talk.cues[cueIndex]?.text || "";
-  if (talk.spanishCues?.length) {
-    const index = activeCueIndex(talk.spanishCues, time);
-    if (index >= 0) return talk.spanishCues[index].text;
+function wordStartTime(cue, wordAt) {
+  const words = splitWords(cue.text);
+  if (!words.length) return cue.start;
+  const weights = words.map((word) => Math.max(1, word.replace(/[^\p{L}\p{N}]/gu, "").length));
+  const total = weights.reduce((sum, value) => sum + value, 0);
+  const before = weights.slice(0, wordAt).reduce((sum, value) => sum + value, 0);
+  const span = Math.max(0.2, cue.end - cue.start);
+  return cue.start + (before / total) * span;
+}
+
+function cueProgress(cues, time) {
+  if (!cues.length) return 0;
+  if (time <= cues[0].start) return 0;
+  for (let i = 0; i < cues.length; i += 1) {
+    const cue = cues[i];
+    if (time < cue.end || i === cues.length - 1) {
+      const span = Math.max(0.2, cue.end - cue.start);
+      const local = Math.min(1, Math.max(0, (time - cue.start) / span));
+      return i + local;
+    }
   }
-  return "";
+  return cues.length - 1;
+}
+
+function speakWord(word, lang) {
+  if (typeof window === "undefined" || !window.speechSynthesis) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(word);
+  utterance.lang = lang === "es" ? "es-ES" : "en-US";
+  utterance.rate = 0.92;
+  window.speechSynthesis.speak(utterance);
+}
+
+function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, bubble }) {
+  const viewportRef = useRef(null);
+  const trackRef = useRef(null);
+  const lineRefs = useRef([]);
+  const offsetRef = useRef(0);
+  const rafRef = useRef(0);
+
+  const started = time >= (cues[0]?.start ?? Number.POSITIVE_INFINITY);
+  const cueIndex = started ? activeCueIndex(cues, time) : -1;
+  const cue = cueIndex >= 0 ? cues[cueIndex] : null;
+  const wordIndex = cue ? activeWordIndex(cue, time) : -1;
+  const progress = started ? cueProgress(cues, time) : 0;
+
+  useEffect(() => {
+    lineRefs.current = lineRefs.current.slice(0, cues.length);
+  }, [cues]);
+
+  useEffect(() => {
+    const tick = () => {
+      const viewport = viewportRef.current;
+      const track = trackRef.current;
+      if (!viewport || !track || !cues.length) {
+        rafRef.current = requestAnimationFrame(tick);
+        return;
+      }
+
+      const index = Math.min(cues.length - 1, Math.max(0, Math.floor(progress)));
+      const nextIndex = Math.min(cues.length - 1, index + 1);
+      const local = progress - index;
+      const currentNode = lineRefs.current[index];
+      const nextNode = lineRefs.current[nextIndex];
+
+      if (currentNode) {
+        const currentCenter = currentNode.offsetTop + currentNode.offsetHeight / 2;
+        const nextCenter = nextNode
+          ? nextNode.offsetTop + nextNode.offsetHeight / 2
+          : currentCenter;
+        const targetCenter = currentCenter + (nextCenter - currentCenter) * local;
+        const target = targetCenter - viewport.clientHeight / 2;
+        const max = Math.max(0, track.scrollHeight - viewport.clientHeight);
+        const clamped = Math.min(max, Math.max(0, target));
+        offsetRef.current += (clamped - offsetRef.current) * 0.12;
+        track.style.transform = `translate3d(0, ${-offsetRef.current}px, 0)`;
+      }
+
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [cues, progress]);
+
+  if (!cues.length) {
+    return <p className="panel-empty">{emptyText}</p>;
+  }
+
+  return (
+    <div className="teleprompter" ref={viewportRef}>
+      <div className="teleprompter-track" ref={trackRef}>
+        {cues.map((item, index) => {
+          const words = splitWords(item.text);
+          const active = index === cueIndex;
+          return (
+            <p
+              className="cue"
+              key={`${language}-${item.start}-${index}`}
+              ref={(node) => {
+                lineRefs.current[index] = node;
+              }}
+            >
+              {words.map((word, wordAt) => {
+                const key = `${language}-${index}-${wordAt}`;
+                let classNameWord = "word";
+                if (active && wordAt < wordIndex) classNameWord += " said";
+                if (active && wordAt === wordIndex) classNameWord += " now";
+                if (index < cueIndex) classNameWord += " said";
+                if (selectedKey === key) classNameWord += " tapped";
+                return (
+                  <button
+                    type="button"
+                    className={classNameWord}
+                    key={key}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onWordTap?.({
+                        key,
+                        word,
+                        language,
+                        cueIndex: index,
+                        wordIndex: wordAt,
+                        start: wordStartTime(item, wordAt),
+                      });
+                    }}
+                  >
+                    {word}{" "}
+                    {selectedKey === key && bubble ? (
+                      <span className="word-bubble">
+                        <strong>{bubble.word}</strong>
+                        <span>{bubble.meaning || "…"}</span>
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </p>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export default function HomePage() {
@@ -59,10 +201,11 @@ export default function HomePage() {
   const [conference, setConference] = useState(null);
   const [conferenceError, setConferenceError] = useState("");
   const [query, setQuery] = useState("");
+  const [selectedKey, setSelectedKey] = useState("");
+  const [bubble, setBubble] = useState(null);
+  const [meaningCache, setMeaningCache] = useState({});
   const videoRef = useRef(null);
   const playerRef = useRef(null);
-  const cueRefs = useRef([]);
-  const stickyRef = useRef(null);
 
   const visibleTalks = useMemo(() => {
     const talks = conference?.talks || [];
@@ -72,6 +215,18 @@ export default function HomePage() {
       [item.title, item.titleEnglish, item.speaker, item.speakerEnglish].some((value) => fold(value).includes(needle)),
     );
   }, [conference, query]);
+
+  const englishCues = talk?.englishCues?.length ? talk.englishCues : talk?.spokenLanguage === "en" ? talk.cues : [];
+  const spanishCues = useMemo(() => {
+    if (!talk) return [];
+    if (talk.spanishCues?.length) return talk.spanishCues;
+    if (talk.spokenLanguage === "es") return talk.cues;
+    if (!talk.needsTranslation) return [];
+    return (talk.cues || []).map((cue, index) => ({
+      ...cue,
+      text: translations[index] || cue.text,
+    }));
+  }, [talk, translations]);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,18 +244,6 @@ export default function HomePage() {
       cancelled = true;
     };
   }, []);
-
-  const started = time >= (talk?.cues?.[0]?.start ?? 0);
-  const cueIndex = talk && started ? activeCueIndex(talk.cues, time) : -1;
-  const cue = cueIndex >= 0 ? talk.cues[cueIndex] : null;
-  const wordIndex = cue ? activeWordIndex(cue, time) : -1;
-
-  const spanish = useMemo(() => {
-    if (!talk || cueIndex < 0) return "";
-    const official = spanishAt(talk, time, cueIndex);
-    if (official) return official;
-    return translations[cueIndex] || "";
-  }, [talk, time, cueIndex, translations]);
 
   useEffect(() => {
     if (!talk || talk.video?.type !== "youtube" || !talk.video.youtubeId) return undefined;
@@ -149,43 +292,97 @@ export default function HomePage() {
   }, [talk]);
 
   useEffect(() => {
-    const node = stickyRef.current;
-    if (!node) return undefined;
-    const update = () => {
-      document.documentElement.style.setProperty("--sticky-offset", `${Math.ceil(node.getBoundingClientRect().height) + 12}px`);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [talk, spanish]);
+    if (!talk?.needsTranslation) return undefined;
+    const pending = (talk.cues || [])
+      .map((cue, index) => ({ cue, index }))
+      .filter(({ index }) => !translations[index])
+      .slice(0, 3);
+    if (!pending.length) return undefined;
 
-  useEffect(() => {
-    if (cueIndex < 0) return;
-    cueRefs.current[cueIndex]?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [cueIndex]);
-
-  useEffect(() => {
-    if (!talk?.needsTranslation || cueIndex < 0 || translations[cueIndex]) return undefined;
-    const text = talk.cues[cueIndex]?.text;
-    if (!text) return undefined;
     let cancelled = false;
-    fetch("/api/translate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-    })
-      .then((response) => response.json())
-      .then((data) => {
-        if (!cancelled && data.spanish) {
-          setTranslations((current) => ({ ...current, [cueIndex]: data.spanish }));
-        }
+    Promise.all(
+      pending.map(async ({ cue, index }) => {
+        const response = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: cue.text }),
+        });
+        const data = await response.json();
+        return { index, spanish: data.spanish || data.meaning || "" };
+      }),
+    )
+      .then((rows) => {
+        if (cancelled) return;
+        setTranslations((current) => {
+          const next = { ...current };
+          for (const row of rows) {
+            if (row.spanish) next[row.index] = row.spanish;
+          }
+          return next;
+        });
       })
       .catch(() => {});
+
     return () => {
       cancelled = true;
     };
-  }, [talk, cueIndex, translations]);
+  }, [talk, translations, time]);
+
+  useEffect(() => {
+    if (!selectedKey) return undefined;
+    const timer = window.setTimeout(() => {
+      setSelectedKey("");
+      setBubble(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [selectedKey, bubble?.meaning]);
+
+  function pauseAt(seconds) {
+    setTime(seconds);
+    const video = videoRef.current;
+    if (video) {
+      video.pause();
+      video.currentTime = seconds;
+      return;
+    }
+    const player = playerRef.current;
+    if (player?.seekTo) {
+      player.pauseVideo?.();
+      player.seekTo(seconds, true);
+    }
+  }
+
+  async function handleWordTap({ key, word, language, start }) {
+    const cleaned = cleanWord(word);
+    if (!cleaned) return;
+
+    pauseAt(start);
+    speakWord(cleaned, language);
+
+    const cacheKey = `${language}:${fold(cleaned)}`;
+    const cached = meaningCache[cacheKey];
+    setSelectedKey(key);
+    setBubble({ word: cleaned, meaning: cached || "…" });
+
+    if (cached) return;
+
+    try {
+      const response = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: cleaned,
+          langpair: language === "es" ? "es|en" : "en|es",
+        }),
+      });
+      const data = await response.json();
+      const meaning = data.meaning || data.spanish || data.english || "Sin significado";
+      setMeaningCache((current) => ({ ...current, [cacheKey]: meaning }));
+      setBubble((current) => (current?.word === cleaned ? { word: cleaned, meaning } : current));
+    } catch {
+      setBubble((current) => (current?.word === cleaned ? { word: cleaned, meaning: "Sin significado" } : current));
+    }
+  }
 
   async function loadTalk(nextUrl) {
     const value = (nextUrl || url).trim();
@@ -198,6 +395,8 @@ export default function HomePage() {
     setTalk(null);
     setTime(0);
     setTranslations({});
+    setSelectedKey("");
+    setBubble(null);
     try {
       const response = await fetch("/api/talk", {
         method: "POST",
@@ -215,79 +414,18 @@ export default function HomePage() {
     }
   }
 
-  return (
-    <main className="app">
-      {talk ? null : (
-        <header className="top">
-          <h1>Discurso</h1>
-          <p>Elige un discurso de la última conferencia, o pega un enlace. Arriba verás el discurso. Las palabras se marcan en azul y debajo aparece el español.</p>
-        </header>
-      )}
+  if (talk) {
+    return (
+      <main className="app-stage">
+        <div className="stage-bar">
+          <button className="change-link" type="button" onClick={() => setTalk(null)}>
+            Volver
+          </button>
+          <p className="stage-title">{talk.title}</p>
+        </div>
 
-      {talk ? (
-        <button className="change-link" type="button" onClick={() => setTalk(null)}>
-          Volver a los discursos
-        </button>
-      ) : (
-        <>
-          <section className="conference">
-            <label htmlFor="search">Buscar por título o discursante</label>
-            <input
-              id="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Ejemplo: Kearon o elevar"
-              autoCapitalize="none"
-              autoCorrect="off"
-            />
-            <p className="conference-label">
-              {conference
-                ? `Última conferencia: ${conference.label}`
-                : conferenceError || "Cargando los discursos de la última conferencia…"}
-            </p>
-            <div className="talk-list">
-              {visibleTalks.map((item) => (
-                <button key={item.slug} type="button" onClick={() => loadTalk(item.url)} disabled={loading}>
-                  <strong>{item.title}</strong>
-                  <span>{item.speaker}</span>
-                  {item.titleEnglish && item.titleEnglish !== item.title ? <em>{item.titleEnglish}</em> : null}
-                </button>
-              ))}
-            </div>
-            {loading ? <p className="hint">Cargando el discurso…</p> : null}
-            {conference && visibleTalks.length === 0 ? <p className="hint">No hay un discurso con esa búsqueda.</p> : null}
-          </section>
-
-          <form
-            className="loader"
-            onSubmit={(event) => {
-              event.preventDefault();
-              loadTalk();
-            }}
-          >
-            <label htmlFor="link">O pega un enlace de YouTube o de la Iglesia</label>
-            <input
-              id="link"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://"
-              inputMode="url"
-              autoCapitalize="none"
-              autoCorrect="off"
-            />
-            <div className="actions">
-              <button type="submit" disabled={loading}>
-                {loading ? "Cargando…" : "Cargar discurso"}
-              </button>
-            </div>
-            {error ? <p className="error">{error}</p> : null}
-          </form>
-        </>
-      )}
-
-      {talk ? (
-        <section className="stage">
-          <div className="video-wrap" ref={stickyRef}>
+        <div className="stage-panels">
+          <section className="panel panel-video">
             {talk.video?.type === "mp4" ? (
               <video
                 ref={videoRef}
@@ -302,63 +440,115 @@ export default function HomePage() {
                 <div id="youtube-player" />
               </div>
             ) : (
-              <p className="hint">Este discurso no trae video. Puedes leer las palabras y el español.</p>
+              <p className="panel-empty">Este discurso no trae video.</p>
             )}
-            <div className="meta">
-              <h2>{talk.title}</h2>
-              <p>
-                {[talk.speaker, talk.sourceLabel].filter(Boolean).join(" · ")}
-              </p>
-            </div>
-            <aside className="spanish">
-              <strong>En español</strong>
-              <p>
-                {spanish ||
-                  (started
-                    ? talk.needsTranslation
-                      ? "Traduciendo lo que se está diciendo…"
-                      : "Cuando empiece el discurso, aquí verás el español."
-                    : "Pulsa reproducir. Aquí irá el español de lo que se diga.")}
-              </p>
-            </aside>
-          </div>
+          </section>
 
-          <div className="words">
-            {talk.cues.map((item, index) => {
-              const words = splitWords(item.text);
-              const active = index === cueIndex;
-              return (
-                <p
-                  className="cue"
-                  key={`${item.start}-${index}`}
-                  ref={(node) => {
-                    cueRefs.current[index] = node;
-                  }}
-                >
-                  {words.map((word, wordAt) => {
-                    let className = "word";
-                    if (active && wordAt < wordIndex) className += " said";
-                    if (active && wordAt === wordIndex) className += " now";
-                    if (index < cueIndex) className += " said";
-                    return (
-                      <span className={className} key={`${word}-${wordAt}`}>
-                        {word}{" "}
-                      </span>
-                    );
-                  })}
-                  {active && spanish ? <span className="spanish-inline">{spanish}</span> : null}
-                </p>
-              );
-            })}
-          </div>
+          <section className="panel panel-english">
+            <div className="panel-label">Inglés</div>
+            <Teleprompter
+              cues={englishCues}
+              time={time}
+              language="en"
+              emptyText="No hay texto en inglés para este discurso."
+              onWordTap={handleWordTap}
+              selectedKey={selectedKey}
+              bubble={bubble}
+            />
+          </section>
 
-          {talk.needsTranslation ? (
-            <p className="hint">El español de este video se traduce mientras habla quien da el discurso.</p>
-          ) : (
-            <p className="hint">El español sigue lo que se está diciendo en este momento.</p>
-          )}
-        </section>
-      ) : null}
+          <section className="panel panel-spanish">
+            <div className="panel-label">Español</div>
+            <Teleprompter
+              cues={spanishCues}
+              time={time}
+              language="es"
+              emptyText={
+                talk.needsTranslation
+                  ? "Traduciendo el español…"
+                  : "No hay texto en español para este discurso."
+              }
+              onWordTap={handleWordTap}
+              selectedKey={selectedKey}
+              bubble={bubble}
+            />
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="app-home">
+      <header className="top">
+        <h1>Discurso</h1>
+        <p>Elige un discurso de la conferencia. Toca la foto para abrirlo.</p>
+      </header>
+
+      <section className="conference">
+        <label htmlFor="search">Buscar por título o discursante</label>
+        <input
+          id="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Ejemplo: Kearon o elevar"
+          autoCapitalize="none"
+          autoCorrect="off"
+        />
+        <p className="conference-label">
+          {conference
+            ? `Última conferencia: ${conference.label}`
+            : conferenceError || "Cargando los discursos de la última conferencia…"}
+        </p>
+        <div className="talk-grid">
+          {visibleTalks.map((item) => (
+            <button
+              className="talk-card"
+              key={item.slug}
+              type="button"
+              onClick={() => loadTalk(item.url)}
+              disabled={loading}
+            >
+              <div className="talk-photo">
+                {item.photo ? (
+                  <img src={item.photo} alt={item.speaker} loading="lazy" />
+                ) : (
+                  <div className="talk-photo-fallback">{(item.speaker || "?").slice(0, 1)}</div>
+                )}
+              </div>
+              <strong>{item.title}</strong>
+              <span>{item.speaker}</span>
+            </button>
+          ))}
+        </div>
+        {loading ? <p className="hint">Cargando el discurso…</p> : null}
+        {conference && visibleTalks.length === 0 ? <p className="hint">No hay un discurso con esa búsqueda.</p> : null}
+      </section>
+
+      <form
+        className="loader"
+        onSubmit={(event) => {
+          event.preventDefault();
+          loadTalk();
+        }}
+      >
+        <label htmlFor="link">O pega un enlace de YouTube o de la Iglesia</label>
+        <input
+          id="link"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          placeholder="https://"
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+        />
+        <div className="actions">
+          <button type="submit" disabled={loading}>
+            {loading ? "Cargando…" : "Cargar discurso"}
+          </button>
+        </div>
+        {error ? <p className="error">{error}</p> : null}
+      </form>
     </main>
   );
 }
