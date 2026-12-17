@@ -70,6 +70,36 @@ function cueProgress(cues, time) {
   return cues.length - 1;
 }
 
+// Fit another language's lines onto the video's real timeline so they
+// stay with the spoken words instead of using a different language's clock.
+function remapCuesToTimeline(cues, timeline) {
+  if (!cues.length) return [];
+  if (!timeline.length) return cues.map((cue) => ({ ...cue }));
+
+  const start = timeline[0].start;
+  const end = Math.max(timeline[timeline.length - 1].end, start + 0.2);
+  const duration = end - start;
+  const rawDurations = cues.map((cue) => Math.max(0.05, Number(cue.end) - Number(cue.start) || 0));
+  const rawSum = rawDurations.reduce((sum, value) => sum + value, 0);
+  const weights =
+    rawSum > 0.5
+      ? rawDurations
+      : cues.map((cue) => Math.max(8, String(cue.text || "").length));
+  const total = weights.reduce((sum, value) => sum + value, 0) || 1;
+
+  let cursor = start;
+  return cues.map((cue, index) => {
+    const span = (weights[index] / total) * duration;
+    const cueStart = cursor;
+    cursor += span;
+    return {
+      ...cue,
+      start: cueStart,
+      end: index === cues.length - 1 ? end : cursor,
+    };
+  });
+}
+
 function speakWord(word, lang) {
   if (typeof window === "undefined" || !window.speechSynthesis) return;
   window.speechSynthesis.cancel();
@@ -216,16 +246,34 @@ export default function HomePage() {
     );
   }, [conference, query]);
 
-  const englishCues = talk?.englishCues?.length ? talk.englishCues : talk?.spokenLanguage === "en" ? talk.cues : [];
+  const englishCues = useMemo(() => {
+    if (!talk) return [];
+    const native = talk.englishCues?.length
+      ? talk.englishCues
+      : talk.spokenLanguage === "en"
+        ? talk.cues
+        : [];
+    if (!native.length) return [];
+    if (talk.spokenLanguage === "en") return native;
+    const timeline = talk.cues?.length ? talk.cues : talk.spanishCues || [];
+    return remapCuesToTimeline(native, timeline);
+  }, [talk]);
+
   const spanishCues = useMemo(() => {
     if (!talk) return [];
-    if (talk.spanishCues?.length) return talk.spanishCues;
-    if (talk.spokenLanguage === "es") return talk.cues;
-    if (!talk.needsTranslation) return [];
-    return (talk.cues || []).map((cue, index) => ({
-      ...cue,
-      text: translations[index] || cue.text,
-    }));
+    let native = [];
+    if (talk.spanishCues?.length) native = talk.spanishCues;
+    else if (talk.spokenLanguage === "es") native = talk.cues;
+    else if (talk.needsTranslation) {
+      native = (talk.cues || []).map((cue, index) => ({
+        ...cue,
+        text: translations[index] || cue.text,
+      }));
+    }
+    if (!native.length) return [];
+    if (talk.spokenLanguage === "es" || talk.needsTranslation) return native;
+    const timeline = talk.cues?.length ? talk.cues : talk.englishCues || [];
+    return remapCuesToTimeline(native, timeline);
   }, [talk, translations]);
 
   useEffect(() => {
