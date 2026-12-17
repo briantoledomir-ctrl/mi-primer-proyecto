@@ -3,10 +3,116 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addVocabWord,
+  latestWordForTalk,
   loadStudioState,
+  rememberDuration,
   toggleHeart,
   vocabTalksNewestFirst,
 } from "../lib/storage.js";
+
+function IconTemple() {
+  return <img className="brand-mark" src="/icons/brand-mark.png" alt="" width={28} height={28} />;
+}
+
+function IconCalendar() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3.5" y="5" width="17" height="15" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M8 3.5v3M16 3.5v3M3.5 9.5h17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function IconBook() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 5.5A2.5 2.5 0 0 1 7.5 3H20v15.5H7.5A2.5 2.5 0 0 0 5 21V5.5Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path d="M5 18.5h12.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function IconClock() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M12 8v4.5l2.5 1.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function IconHeart({ filled = false }) {
+  return filled ? (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M12 21s-6.7-4.2-9.2-8.1C1 10 2.1 6.8 5.2 6.1c1.9-.4 3.7.4 4.8 1.9 1.1-1.5 2.9-2.3 4.8-1.9 3.1.7 4.2 3.9 2.4 6.8C18.7 16.8 12 21 12 21Z"
+      />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 20.3s-6.2-3.9-8.5-7.5C1.8 10.2 2.8 7.2 5.6 6.6c1.7-.4 3.3.4 4.3 1.8 1-1.4 2.6-2.2 4.3-1.8 2.8.6 3.8 3.6 2.1 6.2C18.2 16.4 12 20.3 12 20.3Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function IconSpeaker() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 10v4h3l5 4V6l-5 4H4Z" fill="currentColor" />
+      <path d="M16 9.5a3.5 3.5 0 0 1 0 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M18.2 7a6 6 0 0 1 0 10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function IconBack() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M15 5 8 12l7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function IconSearch() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M16.2 16.2 20 20" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function IconChevron() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M7 10l5 5 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function formatMinutes(seconds) {
+  const value = Number(seconds) || 0;
+  if (value <= 0) return "";
+  return `${Math.max(1, Math.round(value / 60))} min`;
+}
+
+function shortCalling(calling) {
+  const text = String(calling || "").trim();
+  if (!text) return "";
+  if (text.length <= 38) return text;
+  return `${text.slice(0, 36)}…`;
+}
 
 function fold(value) {
   return String(value || "")
@@ -223,7 +329,7 @@ function cueStructureKey(cues) {
   return `${cues.length}:${Number(cues[0].start).toFixed(2)}:${Number(cues[cues.length - 1].end).toFixed(2)}`;
 }
 
-function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, bubble }) {
+function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, bubble, savedWordKey }) {
   const viewportRef = useRef(null);
   const trackRef = useRef(null);
   const lineRefs = useRef([]);
@@ -269,7 +375,6 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
           cueIndex = held;
         }
       }
-      if (cueIndex >= 0) cueHoldRef.current = cueIndex;
 
       const cue = cueIndex >= 0 ? liveCues[cueIndex] : null;
       const placeholder = !cue || cue.text.trim() === "…";
@@ -279,21 +384,23 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
         wordIndex = Math.min(wordIndex, maxWord);
       }
 
-      // While time moves forward, never highlight an earlier word in the same cue.
+      // Monotonic word index while time advances; only rewind on a real seek back.
       const hold = wordHoldRef.current;
-      if (cueIndex === hold.cue && currentTime + 0.01 >= hold.time && wordIndex >= 0) {
-        wordIndex = Math.max(hold.word, wordIndex);
-      }
-      if (cueIndex !== hold.cue) {
+      const seekBack = currentTime + 0.28 < hold.time;
+      if (seekBack) {
         wordHoldRef.current = { cue: cueIndex, word: wordIndex, time: currentTime };
-      } else if (wordIndex >= hold.word) {
+      } else if (cueIndex > hold.cue || (cueIndex === hold.cue && wordIndex >= hold.word)) {
         wordHoldRef.current = { cue: cueIndex, word: wordIndex, time: currentTime };
-      } else if (currentTime + 0.25 < hold.time) {
-        // Large seek backward.
-        wordHoldRef.current = { cue: cueIndex, word: wordIndex, time: currentTime };
-      } else {
+      } else if (cueIndex === hold.cue) {
         wordIndex = hold.word;
+      } else if (cueIndex < hold.cue) {
+        cueIndex = hold.cue;
+        wordIndex = hold.word;
+      } else {
+        wordHoldRef.current = { cue: cueIndex, word: wordIndex, time: currentTime };
       }
+
+      if (cueIndex >= 0) cueHoldRef.current = cueIndex;
 
       setHighlight((prev) =>
         prev.cueIndex === cueIndex && prev.wordIndex === wordIndex ? prev : { cueIndex, wordIndex },
@@ -359,6 +466,7 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
                 let classNameWord = "word";
                 if (isNow) classNameWord += " is-now";
                 if (selectedKey === key) classNameWord += " tapped";
+                if (savedWordKey === key) classNameWord += " saved-burst";
                 return (
                   <button
                     type="button"
@@ -420,17 +528,44 @@ export default function HomePage() {
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [openYear, setOpenYear] = useState("");
   const [vocabOpen, setVocabOpen] = useState(false);
-  const [studio, setStudio] = useState({ hearts: {}, vocab: {} });
+  const [vocabFocusTalk, setVocabFocusTalk] = useState("");
+  const [query, setQuery] = useState("");
+  const [studio, setStudio] = useState({ hearts: {}, vocab: {}, durations: {} });
   const [selectedKey, setSelectedKey] = useState("");
+  const [savedWordKey, setSavedWordKey] = useState("");
   const [bubble, setBubble] = useState(null);
   const [meaningCache, setMeaningCache] = useState({});
+  const [heartBurstId, setHeartBurstId] = useState("");
   const videoRef = useRef(null);
   const playerRef = useRef(null);
   const wordTapRef = useRef({ key: "", at: 0 });
   const cardTapRef = useRef({ slug: "", at: 0, timer: 0 });
+  const heartBurstTimer = useRef(0);
+  const savedWordTimer = useRef(0);
 
-  const visibleTalks = conference?.talks || [];
-  const vocabGroups = useMemo(() => vocabTalksNewestFirst(studio), [studio]);
+  const visibleTalks = useMemo(() => {
+    const talks = conference?.talks || [];
+    const q = fold(query.trim());
+    if (!q) return talks;
+    return talks.filter((item) => {
+      const hay = fold(`${item.speaker || ""} ${item.title || ""} ${item.calling || ""}`);
+      return hay.includes(q);
+    });
+  }, [conference, query]);
+
+  const vocabGroups = useMemo(() => {
+    const groups = vocabTalksNewestFirst(studio);
+    if (!vocabFocusTalk) return groups;
+    return groups.filter((group) => (group.talkSlug || group.talkUrl) === vocabFocusTalk);
+  }, [studio, vocabFocusTalk]);
+
+  const stageVocabWord = useMemo(() => {
+    const slug = talkMeta?.slug || talk?.slug;
+    if (!slug) return null;
+    return latestWordForTalk(studio, slug);
+  }, [studio, talkMeta, talk]);
+
+  const conferenceHeading = conference?.label || "Conferencia General";
 
   const englishCues = useMemo(() => {
     if (!talk) return [];
@@ -465,6 +600,10 @@ export default function HomePage() {
 
   useEffect(() => {
     setStudio(loadStudioState());
+    return () => {
+      window.clearTimeout(heartBurstTimer.current);
+      window.clearTimeout(savedWordTimer.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -669,12 +808,30 @@ export default function HomePage() {
         talkTitle: meta.title || talk?.title || "Discurso",
         talkSpeaker: meta.speaker || talk?.speaker || "",
         talkUrl: meta.url || url,
+        conferenceLabel: conference?.label || conferenceHeading || "",
         en,
         es,
         phraseEn,
         phraseEs,
       }),
     );
+  }
+
+  function flashSavedWord(key) {
+    setSavedWordKey(key);
+    window.clearTimeout(savedWordTimer.current);
+    savedWordTimer.current = window.setTimeout(() => setSavedWordKey(""), 700);
+  }
+
+  function flashHeartBurst(slug) {
+    setHeartBurstId(slug);
+    window.clearTimeout(heartBurstTimer.current);
+    heartBurstTimer.current = window.setTimeout(() => setHeartBurstId(""), 700);
+  }
+
+  function rememberTalkDuration(slug, seconds) {
+    if (!slug || !seconds || !Number.isFinite(seconds)) return;
+    setStudio((current) => rememberDuration(current, slug, seconds));
   }
 
   async function handleWordTap({ key, word, language, start, cueIndex, wordIndex }) {
@@ -695,6 +852,7 @@ export default function HomePage() {
       const meaning = await resolveMeaning(cleaned, language, cueIndex, wordIndex);
       setBubble((current) => (current?.word === cleaned ? { word: cleaned, meaning } : current));
       if (doubleTap) {
+        flashSavedWord(key);
         await saveWordToVocab({ cleaned, language, cueIndex, wordIndex, meaning });
         setBubble((current) =>
           current?.word === cleaned ? { word: cleaned, meaning: `${meaning} · guardada` } : current,
@@ -721,20 +879,51 @@ export default function HomePage() {
     }
   }
 
-  function handleTalkCardTap(item) {
+  function openTalkSoon(item) {
+    window.clearTimeout(cardTapRef.current.timer);
+    const timer = window.setTimeout(() => {
+      loadTalk(item.url, item);
+    }, 280);
+    cardTapRef.current = { ...cardTapRef.current, timer };
+  }
+
+  function handleTalkRowTap(item) {
     const now = Date.now();
     const doubleTap = cardTapRef.current.slug === item.slug && now - cardTapRef.current.at < 340;
     if (doubleTap) {
       window.clearTimeout(cardTapRef.current.timer);
-      cardTapRef.current = { slug: item.slug, at: 0, timer: 0 };
-      setStudio((current) => toggleHeart(current, item));
+      cardTapRef.current = { slug: "", at: 0, timer: 0 };
       return;
     }
+    cardTapRef.current = { slug: item.slug, at: now, timer: 0 };
+    openTalkSoon(item);
+  }
+
+  function handleTalkPhotoTap(event, item) {
+    event.stopPropagation();
+    const now = Date.now();
+    const key = `photo:${item.slug}`;
+    const doubleTap = cardTapRef.current.slug === key && now - cardTapRef.current.at < 340;
+    if (doubleTap) {
+      window.clearTimeout(cardTapRef.current.timer);
+      cardTapRef.current = { slug: "", at: 0, timer: 0 };
+      flashHeartBurst(item.slug);
+      setStudio((current) => {
+        const already = Boolean(current.hearts[item.slug] || current.hearts[item.url]);
+        if (already) return current;
+        return toggleHeart(current, item);
+      });
+      return;
+    }
+    cardTapRef.current = { slug: key, at: now, timer: 0 };
+    openTalkSoon(item);
+  }
+
+  function toggleFavorite(event, item) {
+    event.stopPropagation();
     window.clearTimeout(cardTapRef.current.timer);
-    const timer = window.setTimeout(() => {
-      loadTalk(item.url, item);
-    }, 330);
-    cardTapRef.current = { slug: item.slug, at: now, timer };
+    cardTapRef.current = { slug: "", at: 0, timer: 0 };
+    setStudio((current) => toggleHeart(current, item));
   }
 
   async function loadTalk(nextUrl, meta = null) {
@@ -750,8 +939,10 @@ export default function HomePage() {
     setTime(0);
     setTranslations({});
     setSelectedKey("");
+    setSavedWordKey("");
     setBubble(null);
     setVocabOpen(false);
+    setVocabFocusTalk("");
     setSessionsOpen(false);
     try {
       const response = await fetch("/api/talk", {
@@ -764,6 +955,9 @@ export default function HomePage() {
       setUrl(value);
       setTalk(data);
       if (meta) setTalkMeta(meta);
+      if (data?.duration && meta?.slug) {
+        rememberTalkDuration(meta.slug, data.duration);
+      }
     } catch (loadError) {
       setError(loadError.message || "No se pudo cargar el discurso.");
     } finally {
@@ -771,45 +965,64 @@ export default function HomePage() {
     }
   }
 
+  function openVocab(focusTalk = "") {
+    setTalk(null);
+    setTalkMeta(null);
+    setSessionsOpen(false);
+    setVocabFocusTalk(focusTalk);
+    setVocabOpen(true);
+  }
+
   if (talk) {
+    const speaker = talkMeta?.speaker || talk.speaker || talk.title;
+    const calling = talkMeta?.calling || talk.calling || "";
     return (
       <main className="app-stage">
-        <div className="stage-bar">
+        <header className="stage-header">
           <button
-            className="change-link"
+            className="back-btn"
             type="button"
+            aria-label="Volver"
             onClick={() => {
               setTalk(null);
               setTalkMeta(null);
             }}
           >
-            Volver
+            <IconBack />
           </button>
-          <p className="stage-title">{talk.title}</p>
-        </div>
+          <div className="stage-heading">
+            <strong>{speaker}</strong>
+            {calling ? <span>{calling}</span> : null}
+          </div>
+          <span aria-hidden="true" />
+        </header>
 
-        <div className="stage-panels">
-          <section className="panel panel-video">
-            {talk.video?.type === "mp4" ? (
-              <video
-                ref={videoRef}
-                src={talk.video.src}
-                controls
-                playsInline
-                preload="metadata"
-                onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
-              />
-            ) : talk.video?.type === "youtube" ? (
-              <div className="youtube-box">
-                <div id="youtube-player" />
-              </div>
-            ) : (
-              <p className="panel-empty">Este discurso no trae video.</p>
-            )}
-          </section>
+        <section className="stage-video">
+          {talk.video?.type === "mp4" ? (
+            <video
+              ref={videoRef}
+              src={talk.video.src}
+              controls
+              playsInline
+              preload="metadata"
+              onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
+              onLoadedMetadata={(event) => {
+                const slug = talkMeta?.slug;
+                if (slug) rememberTalkDuration(slug, event.currentTarget.duration);
+              }}
+            />
+          ) : talk.video?.type === "youtube" ? (
+            <div className="youtube-box">
+              <div id="youtube-player" />
+            </div>
+          ) : (
+            <p className="panel-empty">Este discurso no trae video.</p>
+          )}
+        </section>
 
-          <section className="panel panel-english">
-            <div className="panel-label">Inglés</div>
+        <div className="stage-sheet">
+          <section className="lang-block">
+            <div className="lang-pill">Inglés</div>
             <Teleprompter
               cues={englishCues}
               time={time}
@@ -817,12 +1030,13 @@ export default function HomePage() {
               emptyText="No hay texto en inglés para este discurso."
               onWordTap={handleWordTap}
               selectedKey={selectedKey}
+              savedWordKey={savedWordKey}
               bubble={bubble}
             />
           </section>
 
-          <section className="panel panel-spanish">
-            <div className="panel-label">Español</div>
+          <section className="lang-block">
+            <div className="lang-pill">Español</div>
             <Teleprompter
               cues={spanishCues}
               time={time}
@@ -834,8 +1048,42 @@ export default function HomePage() {
               }
               onWordTap={handleWordTap}
               selectedKey={selectedKey}
+              savedWordKey={savedWordKey}
               bubble={bubble}
             />
+          </section>
+
+          <section className="vocab-card">
+            <div className="vocab-card-head">
+              <strong>
+                <IconBook /> Vocabulario
+              </strong>
+              <button type="button" onClick={() => openVocab(talkMeta?.slug || "")}>
+                Ver todo ›
+              </button>
+            </div>
+            {stageVocabWord ? (
+              <div className="vocab-card-body">
+                <div>
+                  <p className="vocab-en">{stageVocabWord.en}</p>
+                  <p className="vocab-es">{stageVocabWord.es}</p>
+                  {stageVocabWord.phraseEn ? <p className="vocab-phrase-en">{stageVocabWord.phraseEn}</p> : null}
+                  {stageVocabWord.phraseEs ? <p className="vocab-phrase-es">{stageVocabWord.phraseEs}</p> : null}
+                </div>
+                <button
+                  className="audio-btn"
+                  type="button"
+                  aria-label="Escuchar pronunciación"
+                  onClick={() => speakWord(stageVocabWord.en, "en")}
+                >
+                  <IconSpeaker />
+                </button>
+              </div>
+            ) : (
+              <p className="vocab-card-empty">
+                Da dos toques a una palabra del texto para guardarla aquí.
+              </p>
+            )}
           </section>
         </div>
       </main>
@@ -844,31 +1092,38 @@ export default function HomePage() {
 
   return (
     <main className="app-home">
-      <header className="top">
+      <header className="home-brand">
+        <IconTemple />
         <h1>Discurso</h1>
-        <div className="home-actions">
-          <button
-            className={`home-chip${sessionsOpen ? " active" : ""}`}
-            type="button"
-            onClick={() => {
-              setSessionsOpen((value) => !value);
-              setVocabOpen(false);
-            }}
-          >
-            Sesiones
-          </button>
-          <button
-            className={`home-chip${vocabOpen ? " active" : ""}`}
-            type="button"
-            onClick={() => {
-              setVocabOpen((value) => !value);
-              setSessionsOpen(false);
-            }}
-          >
-            Vocabulario
-          </button>
-        </div>
       </header>
+
+      <div className="home-toolbar">
+        <button
+          className={`tool-btn${sessionsOpen ? " active" : ""}`}
+          type="button"
+          onClick={() => {
+            setSessionsOpen((value) => !value);
+            setVocabOpen(false);
+            setVocabFocusTalk("");
+          }}
+        >
+          <IconCalendar />
+          Conferencia General
+          <IconChevron />
+        </button>
+        <button
+          className={`tool-btn${vocabOpen ? " active" : ""}`}
+          type="button"
+          onClick={() => {
+            setVocabOpen((value) => !value);
+            setVocabFocusTalk("");
+            setSessionsOpen(false);
+          }}
+        >
+          <IconBook />
+          Vocabulario
+        </button>
+      </div>
 
       {sessionsOpen ? (
         <section className="sheet">
@@ -907,7 +1162,17 @@ export default function HomePage() {
 
       {vocabOpen ? (
         <section className="sheet vocab-sheet">
-          <p className="sheet-title">Vocabulario</p>
+          <p className="sheet-title">{vocabFocusTalk ? "Vocabulario del discurso" : "Vocabulario"}</p>
+          {vocabFocusTalk ? (
+            <button
+              className="tool-btn"
+              type="button"
+              style={{ marginBottom: 12, width: "100%" }}
+              onClick={() => setVocabFocusTalk("")}
+            >
+              Ver todo el vocabulario
+            </button>
+          ) : null}
           {vocabGroups.length === 0 ? (
             <p className="hint">Da dos toques a una palabra del discurso para guardarla aquí.</p>
           ) : (
@@ -916,14 +1181,25 @@ export default function HomePage() {
                 <header>
                   <strong>{group.talkTitle}</strong>
                   <span>{group.talkSpeaker}</span>
+                  {group.conferenceLabel ? <small>{group.conferenceLabel}</small> : null}
                 </header>
                 <ul>
                   {group.words.map((item) => (
-                    <li key={`${group.talkSlug}-${item.en}-${item.at}`}>
-                      <p className="vocab-en">{item.en}</p>
-                      <p className="vocab-es">{item.es}</p>
-                      <p className="vocab-phrase-en">{item.phraseEn}</p>
-                      <p className="vocab-phrase-es">{item.phraseEs}</p>
+                    <li className="vocab-item" key={`${group.talkSlug}-${item.en}-${item.at}`}>
+                      <div>
+                        <p className="vocab-en">{item.en}</p>
+                        <p className="vocab-es">{item.es}</p>
+                        {item.phraseEn ? <p className="vocab-phrase-en">{item.phraseEn}</p> : null}
+                        {item.phraseEs ? <p className="vocab-phrase-es">{item.phraseEs}</p> : null}
+                      </div>
+                      <button
+                        className="audio-btn"
+                        type="button"
+                        aria-label={`Escuchar ${item.en}`}
+                        onClick={() => speakWord(item.en, "en")}
+                      >
+                        <IconSpeaker />
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -935,39 +1211,82 @@ export default function HomePage() {
 
       {!sessionsOpen && !vocabOpen ? (
         <section className="conference">
-          <p className="conference-label">
-            {conference
-              ? conference.label
-              : conferenceError || "Cargando los discursos de la última conferencia…"}
-          </p>
-          <div className="talk-grid">
+          <h2 className="conference-heading">{conferenceHeading}</h2>
+          <p className="conference-sub">Conferencia General</p>
+
+          <div className="search-wrap">
+            <IconSearch />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Buscar un discurso…"
+              aria-label="Buscar un discurso"
+            />
+          </div>
+
+          {conferenceError && !conference ? <p className="error">{conferenceError}</p> : null}
+
+          <div className="talk-list">
             {visibleTalks.map((item) => {
               const liked = Boolean(studio.hearts[item.slug] || studio.hearts[item.url]);
+              const durationLabel =
+                formatMinutes(studio.durations?.[item.slug]) ||
+                formatMinutes(item.duration) ||
+                "";
               return (
-                <button
-                  className={`talk-card${liked ? " liked" : ""}`}
-                  key={item.slug}
-                  type="button"
-                  onClick={() => handleTalkCardTap(item)}
-                  disabled={loading}
-                >
-                  <div className="talk-photo">
+                <article className="talk-row" key={item.slug}>
+                  <button
+                    className="talk-row-photo"
+                    type="button"
+                    disabled={loading}
+                    aria-label={`Foto de ${item.speaker}`}
+                    onClick={(event) => handleTalkPhotoTap(event, item)}
+                  >
                     {item.photo ? (
-                      <img src={item.photo} alt={item.speaker} loading="lazy" />
+                      <img src={item.photo} alt="" loading="lazy" />
                     ) : (
-                      <div className="talk-photo-fallback">{(item.speaker || "?").slice(0, 1)}</div>
+                      <div className="talk-row-fallback">{(item.speaker || "?").slice(0, 1)}</div>
                     )}
-                    {liked ? <span className="talk-heart" aria-hidden="true" /> : null}
-                  </div>
-                  <strong>{item.title}</strong>
-                  <span>{item.speaker}</span>
-                  {item.calling ? <em className="talk-calling">{item.calling}</em> : null}
-                </button>
+                    {heartBurstId === item.slug ? (
+                      <span className="heart-burst" aria-hidden="true">
+                        <IconHeart filled />
+                      </span>
+                    ) : null}
+                  </button>
+                  <button
+                    className="talk-row-body"
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleTalkRowTap(item)}
+                  >
+                    {item.calling ? <span className="calling-pill">{shortCalling(item.calling)}</span> : null}
+                    <p className="talk-row-speaker">{item.speaker}</p>
+                    <p className="talk-row-title">{item.title}</p>
+                    {durationLabel ? (
+                      <p className="talk-row-meta">
+                        <IconClock />
+                        {durationLabel}
+                      </p>
+                    ) : null}
+                  </button>
+                  <button
+                    className={`heart-btn${liked ? " liked" : ""}`}
+                    type="button"
+                    aria-label={liked ? "Quitar de favoritos" : "Guardar en favoritos"}
+                    onClick={(event) => toggleFavorite(event, item)}
+                  >
+                    <IconHeart filled={liked} />
+                  </button>
+                </article>
               );
             })}
           </div>
           {loading ? <p className="hint">Cargando…</p> : null}
           {error ? <p className="error">{error}</p> : null}
+          {!loading && conference && !visibleTalks.length ? (
+            <p className="hint">No hay discursos que coincidan con la búsqueda.</p>
+          ) : null}
         </section>
       ) : null}
     </main>
