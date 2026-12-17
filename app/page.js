@@ -563,7 +563,9 @@ export default function HomePage() {
     if (cached) return;
 
     const sourceCues = language === "en" ? englishCues : spanishCues;
+    const parallelCues = language === "en" ? spanishCues : englishCues;
     const context = sourceCues[cueIndex]?.text || cleaned;
+    const parallel = parallelCues[cueIndex]?.text || "";
 
     try {
       const response = await fetch("/api/translate", {
@@ -572,6 +574,8 @@ export default function HomePage() {
         body: JSON.stringify({
           text: cleaned,
           context,
+          parallel: parallel && parallel !== "…" ? parallel : "",
+          wordIndex,
           langpair: language === "es" ? "es|en" : "en|es",
         }),
       });

@@ -18,10 +18,11 @@ export async function POST(request) {
   try {
     const langpair = body?.langpair === "es|en" ? "es|en" : "en|es";
     const mode = body?.mode === "sentence" ? "sentence" : "word";
+    const wordIndex = Number.isFinite(Number(body?.wordIndex)) ? Number(body.wordIndex) : 0;
     const translated =
       mode === "sentence"
         ? await translateSentence(body?.text, langpair)
-        : await translateText(body?.text, langpair, body?.context || "");
+        : await translateText(body?.text, langpair, body?.context || "", wordIndex, body?.parallel || "");
     return Response.json({
       spanish: langpair === "en|es" ? translated : undefined,
       english: langpair === "es|en" ? translated : undefined,
