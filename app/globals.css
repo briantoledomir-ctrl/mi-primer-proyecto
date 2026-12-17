@@ -46,6 +46,69 @@ input {
   line-height: 1.4;
 }
 
+.conference {
+  margin-top: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 14px;
+  box-shadow: var(--shadow);
+}
+
+.conference label {
+  display: block;
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+
+.conference input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: #fbfdff;
+}
+
+.conference-label {
+  margin: 10px 0 8px;
+  color: var(--muted);
+}
+
+.talk-list {
+  display: grid;
+  gap: 8px;
+  max-height: 52dvh;
+  overflow: auto;
+}
+
+.talk-list button {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  background: #f8fbff;
+  color: var(--ink);
+  text-align: left;
+}
+
+.talk-list strong,
+.talk-list span,
+.talk-list em {
+  display: block;
+}
+
+.talk-list span {
+  margin-top: 3px;
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.talk-list em {
+  margin-top: 3px;
+  color: var(--muted);
+  font-style: normal;
+  font-size: 0.92rem;
+}
+
 .loader {
   margin-top: 16px;
   background: var(--card);

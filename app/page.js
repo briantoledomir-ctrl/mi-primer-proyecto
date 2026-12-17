@@ -2,16 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-const EXAMPLES = [
-  {
-    label: "Página de la Iglesia",
-    url: "https://www.churchofjesuschrist.org/study/general-conference/2026/10/27kearon?lang=eng",
-  },
-  {
-    label: "YouTube",
-    url: "https://www.youtube.com/watch?v=diU4jlpvFvU",
-  },
-];
+function fold(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
+}
 
 function splitWords(text) {
   return String(text || "")
@@ -60,10 +56,39 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [time, setTime] = useState(0);
   const [translations, setTranslations] = useState({});
+  const [conference, setConference] = useState(null);
+  const [conferenceError, setConferenceError] = useState("");
+  const [query, setQuery] = useState("");
   const videoRef = useRef(null);
   const playerRef = useRef(null);
   const cueRefs = useRef([]);
   const stickyRef = useRef(null);
+
+  const visibleTalks = useMemo(() => {
+    const talks = conference?.talks || [];
+    const needle = fold(query.trim());
+    if (!needle) return talks;
+    return talks.filter((item) =>
+      [item.title, item.titleEnglish, item.speaker, item.speakerEnglish].some((value) => fold(value).includes(needle)),
+    );
+  }, [conference, query]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/conference")
+      .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+      .then(({ ok, data }) => {
+        if (cancelled) return;
+        if (!ok) throw new Error(data.error || "No se pudieron cargar los discursos.");
+        setConference(data);
+      })
+      .catch((loadError) => {
+        if (!cancelled) setConferenceError(loadError.message || "No se pudieron cargar los discursos.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const started = time >= (talk?.cues?.[0]?.start ?? 0);
   const cueIndex = talk && started ? activeCueIndex(talk.cues, time) : -1;
@@ -195,46 +220,69 @@ export default function HomePage() {
       {talk ? null : (
         <header className="top">
           <h1>Discurso</h1>
-          <p>Pega el enlace. Arriba verás el discurso. Las palabras se marcan en azul y debajo aparece el español.</p>
+          <p>Elige un discurso de la última conferencia, o pega un enlace. Arriba verás el discurso. Las palabras se marcan en azul y debajo aparece el español.</p>
         </header>
       )}
 
       {talk ? (
         <button className="change-link" type="button" onClick={() => setTalk(null)}>
-          Cambiar enlace
+          Volver a los discursos
         </button>
       ) : (
-        <form
-          className="loader"
-          onSubmit={(event) => {
-            event.preventDefault();
-            loadTalk();
-          }}
-        >
-          <label htmlFor="link">Enlace de YouTube o de la Iglesia</label>
-          <input
-            id="link"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder="https://"
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-          />
-          <div className="actions">
-            <button type="submit" disabled={loading}>
-              {loading ? "Cargando…" : "Cargar discurso"}
-            </button>
-          </div>
-          <div className="examples">
-            {EXAMPLES.map((example) => (
-              <button key={example.url} type="button" onClick={() => loadTalk(example.url)}>
-                Probar: {example.label}
+        <>
+          <section className="conference">
+            <label htmlFor="search">Buscar por título o discursante</label>
+            <input
+              id="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Ejemplo: Kearon o elevar"
+              autoCapitalize="none"
+              autoCorrect="off"
+            />
+            <p className="conference-label">
+              {conference
+                ? `Última conferencia: ${conference.label}`
+                : conferenceError || "Cargando los discursos de la última conferencia…"}
+            </p>
+            <div className="talk-list">
+              {visibleTalks.map((item) => (
+                <button key={item.slug} type="button" onClick={() => loadTalk(item.url)} disabled={loading}>
+                  <strong>{item.title}</strong>
+                  <span>{item.speaker}</span>
+                  {item.titleEnglish && item.titleEnglish !== item.title ? <em>{item.titleEnglish}</em> : null}
+                </button>
+              ))}
+            </div>
+            {loading ? <p className="hint">Cargando el discurso…</p> : null}
+            {conference && visibleTalks.length === 0 ? <p className="hint">No hay un discurso con esa búsqueda.</p> : null}
+          </section>
+
+          <form
+            className="loader"
+            onSubmit={(event) => {
+              event.preventDefault();
+              loadTalk();
+            }}
+          >
+            <label htmlFor="link">O pega un enlace de YouTube o de la Iglesia</label>
+            <input
+              id="link"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+            />
+            <div className="actions">
+              <button type="submit" disabled={loading}>
+                {loading ? "Cargando…" : "Cargar discurso"}
               </button>
-            ))}
-          </div>
-          {error ? <p className="error">{error}</p> : null}
-        </form>
+            </div>
+            {error ? <p className="error">{error}</p> : null}
+          </form>
+        </>
       )}
 
       {talk ? (
