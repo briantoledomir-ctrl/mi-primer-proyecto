@@ -324,18 +324,17 @@ input {
 
 .word-bubble {
   position: absolute;
-  left: 50%;
-  bottom: calc(100% + 8px);
-  transform: translateX(-50%);
-  z-index: 5;
-  min-width: 120px;
-  max-width: 180px;
+  left: 0;
+  top: calc(100% + 8px);
+  z-index: 6;
+  min-width: 132px;
+  max-width: min(200px, 70vw);
   padding: 8px 10px;
   border-radius: 12px;
   background: #0f172a;
   color: white;
   box-shadow: 0 8px 20px rgba(15, 23, 42, 0.28);
-  text-align: center;
+  text-align: left;
   pointer-events: none;
 }
 
@@ -358,11 +357,10 @@ input {
 .word-bubble::after {
   content: "";
   position: absolute;
-  left: 50%;
-  top: 100%;
-  transform: translateX(-50%);
+  left: 14px;
+  bottom: 100%;
   border: 7px solid transparent;
-  border-top-color: #0f172a;
+  border-bottom-color: #0f172a;
 }
 
 .panel-empty {
