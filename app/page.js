@@ -531,11 +531,14 @@ export default function HomePage() {
   const [heartBurstId, setHeartBurstId] = useState("");
   const videoRef = useRef(null);
   const playerRef = useRef(null);
+  const playbackTimeRef = useRef(0);
   const wordTapRef = useRef({ key: "", at: 0 });
   const cardTapRef = useRef({ slug: "", at: 0, timer: 0 });
   const heartBurstTimer = useRef(0);
   const savedWordTimer = useRef(0);
   const peekTimer = useRef(0);
+  const translatingRef = useRef(new Set());
+  const translateCooldownRef = useRef(0);
 
   const visibleTalks = useMemo(() => {
     const talks = conference?.talks || [];
@@ -663,47 +666,99 @@ export default function HomePage() {
     };
   }, [talk]);
 
+  const translationsRef = useRef(translations);
+
   useEffect(() => {
-    if (!useGoogleSpanish) return undefined;
+    playbackTimeRef.current = time;
+  }, [time]);
+
+  useEffect(() => {
+    translationsRef.current = translations;
+  }, [translations]);
+
+  useEffect(() => {
+    translatingRef.current = new Set();
+    translateCooldownRef.current = 0;
+  }, [talk?.title, useGoogleSpanish]);
+
+  useEffect(() => {
+    if (!useGoogleSpanish || !talk) return undefined;
     const source = talk.englishCues?.length ? talk.englishCues : talk.cues || [];
     if (!source.length) return undefined;
 
-    const focus = Math.max(0, activeCueIndex(source, time));
-    const pending = source
-      .map((cue, index) => ({ cue, index }))
-      .filter(({ index }) => !translations[index])
-      .sort((a, b) => Math.abs(a.index - focus) - Math.abs(b.index - focus))
-      .slice(0, 6);
-    if (!pending.length) return undefined;
-
     let cancelled = false;
-    Promise.all(
-      pending.map(async ({ cue, index }) => {
-        const response = await fetch("/api/translate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: cue.text, mode: "sentence", langpair: "en|es" }),
-        });
-        const data = await response.json();
-        return { index, spanish: data.spanish || data.meaning || "" };
-      }),
-    )
-      .then((rows) => {
-        if (cancelled) return;
-        setTranslations((current) => {
-          const next = { ...current };
-          for (const row of rows) {
-            if (row.spanish) next[row.index] = row.spanish;
+    let timer = 0;
+    let inFlight = false;
+
+    const fillSpanish = () => {
+      if (cancelled || inFlight) return;
+      if (Date.now() < translateCooldownRef.current) {
+        timer = window.setTimeout(fillSpanish, Math.max(500, translateCooldownRef.current - Date.now()));
+        return;
+      }
+
+      const current = translationsRef.current;
+      const focus = Math.max(0, activeCueIndex(source, playbackTimeRef.current));
+      const pending = source
+        .map((cue, index) => ({ cue, index }))
+        .filter(({ index }) => !current[index] && !translatingRef.current.has(index))
+        .sort((a, b) => Math.abs(a.index - focus) - Math.abs(b.index - focus))
+        .slice(0, 2);
+      if (!pending.length) return;
+
+      inFlight = true;
+      for (const row of pending) translatingRef.current.add(row.index);
+
+      Promise.all(
+        pending.map(async ({ cue, index }) => {
+          try {
+            const response = await fetch("/api/translate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: cue.text, mode: "sentence", langpair: "en|es" }),
+            });
+            if (response.status === 429) {
+              translateCooldownRef.current = Date.now() + 3000;
+              return { index, spanish: "" };
+            }
+            const data = await response.json();
+            return { index, spanish: data.spanish || data.meaning || "" };
+          } catch {
+            return { index, spanish: "" };
+          } finally {
+            translatingRef.current.delete(index);
           }
-          return next;
+        }),
+      ).then((rows) => {
+        inFlight = false;
+        if (cancelled) return;
+        setTranslations((prev) => {
+          const next = { ...prev };
+          let added = false;
+          for (const row of rows) {
+            if (row.spanish) {
+              next[row.index] = row.spanish;
+              added = true;
+            }
+          }
+          return added ? next : prev;
         });
-      })
-      .catch(() => {});
+        const delay = translateCooldownRef.current > Date.now() ? 3200 : 900;
+        timer = window.setTimeout(fillSpanish, delay);
+      });
+    };
+
+    timer = window.setTimeout(fillSpanish, 250);
+    const nudge = window.setInterval(() => {
+      if (!cancelled) fillSpanish();
+    }, 4000);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
+      window.clearInterval(nudge);
     };
-  }, [talk, translations, time, useGoogleSpanish]);
+  }, [talk, useGoogleSpanish]);
 
   function showPeek(next) {
     setPeekWord(next);
@@ -1038,21 +1093,24 @@ export default function HomePage() {
             />
           </section>
 
-          <section className={`vocab-peek${peekWord ? " is-open" : ""}`}>
-            <div className="vocab-peek-bar">
-              <strong>
-                <IconBook /> Vocabulario
-              </strong>
-              <button type="button" onClick={() => openVocab(talkMeta?.slug || "")}>
-                Ver todo ›
-              </button>
-            </div>
-            {peekWord ? (
+          {peekWord ? (
+            <section className="vocab-peek" aria-live="polite">
+              <div className="vocab-peek-bar">
+                <strong>
+                  <IconBook /> Vocabulario
+                </strong>
+                <button type="button" onClick={() => openVocab(talkMeta?.slug || "")}>
+                  Ver todo ›
+                </button>
+              </div>
               <div className="vocab-peek-row">
                 <span className="vocab-peek-word">{peekWord.word}</span>
-                <span className="vocab-peek-meaning">{peekWord.meaning}</span>
+                <span className="vocab-peek-meaning">
+                  <small>Significado</small>
+                  {peekWord.meaning}
+                </span>
                 <button
-                  className="audio-btn audio-btn-sm"
+                  className="audio-btn"
                   type="button"
                   aria-label="Escuchar pronunciación"
                   onClick={() => speakWord(peekWord.word, peekWord.language || "en")}
@@ -1060,8 +1118,8 @@ export default function HomePage() {
                   <IconSpeaker />
                 </button>
               </div>
-            ) : null}
-          </section>
+            </section>
+          ) : null}
         </div>
       </main>
     );
