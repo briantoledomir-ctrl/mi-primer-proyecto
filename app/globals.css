@@ -920,10 +920,9 @@ button {
   color: var(--navy);
   font-size: 16px;
   font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
+  line-height: 1.25;
+  white-space: normal;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .vocab-peek-meaning small {
@@ -934,6 +933,18 @@ button {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.vocab-peek-senses-label {
+  margin-top: 6px !important;
+}
+
+.vocab-peek-senses {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
 }
 
 .vocab-peek-save {
