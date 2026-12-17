@@ -197,7 +197,7 @@ button {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr) 40px;
   gap: 14px;
-  align-items: center;
+  align-items: start;
   width: 100%;
   min-height: 96px;
   border: 0;
@@ -218,6 +218,7 @@ button {
   position: relative;
   width: 64px;
   height: 64px;
+  margin-top: 2px;
   border: 0;
   padding: 0;
   border-radius: 14px;
@@ -226,7 +227,7 @@ button {
   flex: 0 0 auto;
   cursor: pointer;
   box-shadow: inset 0 0 0 0.5px var(--hairline);
-  align-self: center;
+  align-self: start;
 }
 
 .talk-row-photo:disabled,
@@ -325,11 +326,17 @@ button {
   border: 0;
   background: transparent;
   padding: 8px;
+  margin-top: 0;
   color: #6b7a90;
   display: grid;
   place-items: center;
-  align-self: center;
+  align-self: start;
   transition: color var(--motion), transform var(--motion);
+}
+
+.talk-row.has-calling .heart-btn {
+  /* Sit beside the speaker name under the one-line calling. */
+  margin-top: 16px;
 }
 
 .heart-btn svg {

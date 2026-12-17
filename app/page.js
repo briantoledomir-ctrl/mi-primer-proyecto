@@ -1446,7 +1446,7 @@ export default function HomePage() {
                 formatMinutes(item.duration) ||
                 "";
               return (
-                <article className="talk-row" key={item.slug}>
+                <article className={`talk-row${item.calling ? " has-calling" : ""}`} key={item.slug}>
                   <button
                     className="talk-row-photo"
                     type="button"
