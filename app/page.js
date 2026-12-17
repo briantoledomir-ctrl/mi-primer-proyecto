@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addVocabWord,
-  latestWordForTalk,
   loadStudioState,
   rememberDuration,
   toggleHeart,
@@ -329,7 +328,7 @@ function cueStructureKey(cues) {
   return `${cues.length}:${Number(cues[0].start).toFixed(2)}:${Number(cues[cues.length - 1].end).toFixed(2)}`;
 }
 
-function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, bubble, savedWordKey }) {
+function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, savedWordKey }) {
   const viewportRef = useRef(null);
   const trackRef = useRef(null);
   const lineRefs = useRef([]);
@@ -485,12 +484,6 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
                     }}
                   >
                     {word}{" "}
-                    {selectedKey === key && bubble ? (
-                      <span className="word-bubble">
-                        <strong>{bubble.word}</strong>
-                        <span>{bubble.meaning || "…"}</span>
-                      </span>
-                    ) : null}
                   </button>
                 );
               })}
@@ -533,7 +526,7 @@ export default function HomePage() {
   const [studio, setStudio] = useState({ hearts: {}, vocab: {}, durations: {} });
   const [selectedKey, setSelectedKey] = useState("");
   const [savedWordKey, setSavedWordKey] = useState("");
-  const [bubble, setBubble] = useState(null);
+  const [peekWord, setPeekWord] = useState(null);
   const [meaningCache, setMeaningCache] = useState({});
   const [heartBurstId, setHeartBurstId] = useState("");
   const videoRef = useRef(null);
@@ -542,6 +535,7 @@ export default function HomePage() {
   const cardTapRef = useRef({ slug: "", at: 0, timer: 0 });
   const heartBurstTimer = useRef(0);
   const savedWordTimer = useRef(0);
+  const peekTimer = useRef(0);
 
   const visibleTalks = useMemo(() => {
     const talks = conference?.talks || [];
@@ -558,12 +552,6 @@ export default function HomePage() {
     if (!vocabFocusTalk) return groups;
     return groups.filter((group) => (group.talkSlug || group.talkUrl) === vocabFocusTalk);
   }, [studio, vocabFocusTalk]);
-
-  const stageVocabWord = useMemo(() => {
-    const slug = talkMeta?.slug || talk?.slug;
-    if (!slug) return null;
-    return latestWordForTalk(studio, slug);
-  }, [studio, talkMeta, talk]);
 
   const conferenceHeading = conference?.label || "Conferencia General";
 
@@ -603,6 +591,7 @@ export default function HomePage() {
     return () => {
       window.clearTimeout(heartBurstTimer.current);
       window.clearTimeout(savedWordTimer.current);
+      window.clearTimeout(peekTimer.current);
     };
   }, []);
 
@@ -716,14 +705,14 @@ export default function HomePage() {
     };
   }, [talk, translations, time, useGoogleSpanish]);
 
-  useEffect(() => {
-    if (!selectedKey) return undefined;
-    const timer = window.setTimeout(() => {
+  function showPeek(next) {
+    setPeekWord(next);
+    window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => {
+      setPeekWord(null);
       setSelectedKey("");
-      setBubble(null);
-    }, 5000);
-    return () => window.clearTimeout(timer);
-  }, [selectedKey, bubble?.meaning]);
+    }, 3200);
+  }
 
   function pauseAt(seconds) {
     setTime(seconds);
@@ -846,20 +835,18 @@ export default function HomePage() {
     speakWord(cleaned, language);
 
     setSelectedKey(key);
-    setBubble({ word: cleaned, meaning: "…" });
+    showPeek({ word: cleaned, meaning: "…", language });
 
     try {
       const meaning = await resolveMeaning(cleaned, language, cueIndex, wordIndex);
-      setBubble((current) => (current?.word === cleaned ? { word: cleaned, meaning } : current));
+      showPeek({ word: cleaned, meaning, language });
       if (doubleTap) {
         flashSavedWord(key);
         await saveWordToVocab({ cleaned, language, cueIndex, wordIndex, meaning });
-        setBubble((current) =>
-          current?.word === cleaned ? { word: cleaned, meaning: `${meaning} · guardada` } : current,
-        );
+        showPeek({ word: cleaned, meaning: `${meaning} · guardada`, language });
       }
     } catch {
-      setBubble((current) => (current?.word === cleaned ? { word: cleaned, meaning: "Sin significado" } : current));
+      showPeek({ word: cleaned, meaning: "Sin significado", language });
     }
   }
 
@@ -940,7 +927,7 @@ export default function HomePage() {
     setTranslations({});
     setSelectedKey("");
     setSavedWordKey("");
-    setBubble(null);
+    setPeekWord(null);
     setVocabOpen(false);
     setVocabFocusTalk("");
     setSessionsOpen(false);
@@ -1031,7 +1018,6 @@ export default function HomePage() {
               onWordTap={handleWordTap}
               selectedKey={selectedKey}
               savedWordKey={savedWordKey}
-              bubble={bubble}
             />
           </section>
 
@@ -1049,12 +1035,11 @@ export default function HomePage() {
               onWordTap={handleWordTap}
               selectedKey={selectedKey}
               savedWordKey={savedWordKey}
-              bubble={bubble}
             />
           </section>
 
-          <section className="vocab-card">
-            <div className="vocab-card-head">
+          <section className={`vocab-peek${peekWord ? " is-open" : ""}`}>
+            <div className="vocab-peek-bar">
               <strong>
                 <IconBook /> Vocabulario
               </strong>
@@ -1062,28 +1047,20 @@ export default function HomePage() {
                 Ver todo ›
               </button>
             </div>
-            {stageVocabWord ? (
-              <div className="vocab-card-body">
-                <div>
-                  <p className="vocab-en">{stageVocabWord.en}</p>
-                  <p className="vocab-es">{stageVocabWord.es}</p>
-                  {stageVocabWord.phraseEn ? <p className="vocab-phrase-en">{stageVocabWord.phraseEn}</p> : null}
-                  {stageVocabWord.phraseEs ? <p className="vocab-phrase-es">{stageVocabWord.phraseEs}</p> : null}
-                </div>
+            {peekWord ? (
+              <div className="vocab-peek-row">
+                <span className="vocab-peek-word">{peekWord.word}</span>
+                <span className="vocab-peek-meaning">{peekWord.meaning}</span>
                 <button
-                  className="audio-btn"
+                  className="audio-btn audio-btn-sm"
                   type="button"
                   aria-label="Escuchar pronunciación"
-                  onClick={() => speakWord(stageVocabWord.en, "en")}
+                  onClick={() => speakWord(peekWord.word, peekWord.language || "en")}
                 >
                   <IconSpeaker />
                 </button>
               </div>
-            ) : (
-              <p className="vocab-card-empty">
-                Da dos toques a una palabra del texto para guardarla aquí.
-              </p>
-            )}
+            ) : null}
           </section>
         </div>
       </main>
