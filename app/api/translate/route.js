@@ -1,5 +1,5 @@
 import { allowRequest, requestKey } from "../../../lib/limit.js";
-import { translateSentence, translateText } from "../../../lib/talk.js";
+import { lookupWordMeanings, translateSentence, translateText } from "../../../lib/talk.js";
 
 export const runtime = "nodejs";
 
@@ -13,11 +13,23 @@ export async function POST(request) {
 
   try {
     const langpair = body?.langpair === "es|en" ? "es|en" : "en|es";
-    const mode = body?.mode === "sentence" ? "sentence" : "word";
+    const mode =
+      body?.mode === "sentence" ? "sentence" : body?.mode === "lookup" ? "lookup" : "word";
     // Keep separate budgets so sentence prefetch does not starve word lookups.
     const limit = mode === "sentence" ? 90 : 60;
     if (!allowRequest(`translate:${mode}:${requestKey(request)}`, limit)) {
       return Response.json({ error: "Espera un momento y vuelve a intentarlo." }, { status: 429 });
+    }
+
+    if (mode === "lookup") {
+      const lookup = await lookupWordMeanings(body?.text, langpair);
+      return Response.json({
+        spanish: langpair === "en|es" ? lookup.literal : undefined,
+        english: langpair === "es|en" ? lookup.literal : undefined,
+        literal: lookup.literal,
+        senses: lookup.senses,
+        meaning: lookup.meaning,
+      });
     }
 
     const wordIndex = Number.isFinite(Number(body?.wordIndex)) ? Number(body.wordIndex) : 0;

@@ -799,13 +799,17 @@ export default function HomePage() {
     };
   }, [talk, useGoogleSpanish]);
 
-  function showPeek(next) {
-    setPeekWord(next);
+  function bumpPeekTimer() {
     window.clearTimeout(peekTimer.current);
     peekTimer.current = window.setTimeout(() => {
       setPeekWord(null);
       setSelectedKey("");
-    }, 3200);
+    }, 5000);
+  }
+
+  function showPeek(next) {
+    setPeekWord(next);
+    bumpPeekTimer();
   }
 
   function pauseAt(seconds) {
@@ -823,40 +827,44 @@ export default function HomePage() {
     }
   }
 
-  async function resolveMeaning(cleaned, language, cueIndex, wordIndex) {
-    const cacheKey = `${language}:${fold(cleaned)}:${cueIndex}:${wordIndex}`;
+  async function resolveMeaning(cleaned, language) {
+    const cacheKey = `lookup:${language}:${fold(cleaned)}`;
     if (meaningCache[cacheKey]) return meaningCache[cacheKey];
-
-    const sourceCues = language === "en" ? englishCues : spanishCues;
-    const parallelCues = language === "en" ? spanishCues : englishCues;
-    const context = sourceCues[cueIndex]?.text || cleaned;
-    const parallel = parallelCues[cueIndex]?.text || "";
 
     const response = await fetch("/api/translate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         text: cleaned,
-        context,
-        parallel: parallel && parallel !== "…" ? parallel : "",
-        wordIndex,
+        mode: "lookup",
         langpair: language === "es" ? "es|en" : "en|es",
       }),
     });
     const data = await response.json();
-    const meaning = data.meaning || data.spanish || data.english || "";
-    setMeaningCache((current) => ({ ...current, [cacheKey]: meaning }));
-    return meaning;
+    if (!response.ok) throw new Error(data.error || "No se pudo buscar la palabra.");
+    const literal = data.literal || data.meaning || data.spanish || data.english || "";
+    const senses = Array.isArray(data.senses)
+      ? data.senses.map((sense) => String(sense || "").trim()).filter(Boolean).slice(0, 3)
+      : literal
+        ? [literal]
+        : [];
+    const payload = { literal, senses, meaning: literal || senses[0] || "" };
+    setMeaningCache((current) => ({ ...current, [cacheKey]: payload }));
+    return payload;
   }
 
   async function saveWordToVocab({ cleaned, language, cueIndex, wordIndex, meaning }) {
+    const gloss =
+      typeof meaning === "object" && meaning
+        ? meaning.literal || meaning.meaning || meaning.senses?.[0] || cleaned
+        : meaning;
     const sourceCues = language === "en" ? englishCues : spanishCues;
     const words = splitWords(sourceCues[cueIndex]?.text || cleaned);
     const phraseSource = phraseAround(words, wordIndex, 4) || cleaned;
     let phraseEn = language === "en" ? phraseSource : "";
     let phraseEs = language === "es" ? phraseSource : "";
-    let en = language === "en" ? cleaned : meaning;
-    let es = language === "es" ? cleaned : meaning;
+    let en = language === "en" ? cleaned : gloss;
+    let es = language === "es" ? cleaned : gloss;
 
     if (language === "en") {
       try {
@@ -868,7 +876,7 @@ export default function HomePage() {
         const data = await response.json();
         phraseEs = data.spanish || data.meaning || phraseEs;
       } catch {
-        phraseEs = meaning;
+        phraseEs = gloss;
       }
     } else {
       try {
@@ -880,7 +888,7 @@ export default function HomePage() {
         const data = await response.json();
         phraseEn = data.english || data.meaning || phraseEn;
       } catch {
-        phraseEn = meaning;
+        phraseEn = gloss;
       }
     }
 
@@ -929,17 +937,28 @@ export default function HomePage() {
     speakWord(cleaned, language);
 
     setSelectedKey(key);
-    showPeek({ word: cleaned, meaning: "…", language, cueIndex, wordIndex, key });
+    showPeek({ word: cleaned, meaning: "…", literal: "…", senses: [], language, cueIndex, wordIndex, key });
 
     try {
-      const meaning = await resolveMeaning(cleaned, language, cueIndex, wordIndex);
-      showPeek({ word: cleaned, meaning, language, cueIndex, wordIndex, key });
+      const lookup = await resolveMeaning(cleaned, language);
+      showPeek({
+        word: cleaned,
+        meaning: lookup.meaning,
+        literal: lookup.literal,
+        senses: lookup.senses,
+        language,
+        cueIndex,
+        wordIndex,
+        key,
+      });
       if (doubleTap) {
         flashSavedWord(key);
-        await saveWordToVocab({ cleaned, language, cueIndex, wordIndex, meaning });
+        await saveWordToVocab({ cleaned, language, cueIndex, wordIndex, meaning: lookup });
         showPeek({
           word: cleaned,
-          meaning: hasUsableMeaning(meaning) ? `${meaning} · guardada` : "guardada",
+          meaning: hasUsableMeaning(lookup.meaning) ? `${lookup.meaning} · guardada` : "guardada",
+          literal: lookup.literal,
+          senses: lookup.senses,
           language,
           cueIndex,
           wordIndex,
@@ -947,13 +966,16 @@ export default function HomePage() {
         });
       }
     } catch {
-      showPeek({ word: cleaned, meaning: "", language, cueIndex, wordIndex, key });
+      showPeek({ word: cleaned, meaning: "", literal: "", senses: [], language, cueIndex, wordIndex, key });
     }
   }
 
   async function savePeekWord() {
     if (!peekWord?.word || peekWord.cueIndex == null || peekWord.wordIndex == null) return;
-    const meaning = hasUsableMeaning(peekWord.meaning) ? peekWord.meaning : peekWord.word;
+    bumpPeekTimer();
+    const meaning = hasUsableMeaning(peekWord.literal || peekWord.meaning)
+      ? { literal: peekWord.literal, senses: peekWord.senses, meaning: peekWord.literal || peekWord.meaning }
+      : peekWord.word;
     flashSavedWord(peekWord.key || "");
     await saveWordToVocab({
       cleaned: peekWord.word,
@@ -964,7 +986,9 @@ export default function HomePage() {
     });
     showPeek({
       ...peekWord,
-      meaning: hasUsableMeaning(peekWord.meaning) ? `${peekWord.meaning} · guardada` : "guardada",
+      meaning: hasUsableMeaning(peekWord.literal || peekWord.meaning)
+        ? `${peekWord.literal || peekWord.meaning} · guardada`
+        : "guardada",
     });
   }
 
@@ -1157,12 +1181,29 @@ export default function HomePage() {
           </section>
 
           {peekWord ? (
-            <section className="vocab-peek" aria-live="polite">
+            <section
+              className="vocab-peek"
+              aria-live="polite"
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                bumpPeekTimer();
+              }}
+              onTouchStart={(event) => {
+                event.stopPropagation();
+                bumpPeekTimer();
+              }}
+            >
               <div className="vocab-peek-bar">
                 <strong>
                   <IconBook /> Vocabulario
                 </strong>
-                <button type="button" onClick={() => openVocab(talkMeta?.slug || "")}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    bumpPeekTimer();
+                    openVocab(talkMeta?.slug || "");
+                  }}
+                >
                   Ver todo ›
                 </button>
               </div>
@@ -1170,13 +1211,21 @@ export default function HomePage() {
                 <span className="vocab-peek-word">{peekWord.word}</span>
                 {isMeaningPending(peekWord.meaning) ? (
                   <span className="vocab-peek-meaning">
-                    <small>Significado</small>
+                    <small>Literal</small>
                     …
                   </span>
-                ) : hasUsableMeaning(peekWord.meaning) ? (
+                ) : hasUsableMeaning(peekWord.literal || peekWord.meaning) ? (
                   <span className="vocab-peek-meaning">
-                    <small>Significado</small>
-                    {peekWord.meaning}
+                    <small>Literal</small>
+                    {String(peekWord.literal || peekWord.meaning).replace(/\s·\sguardada$/, "")}
+                    {Array.isArray(peekWord.senses) && peekWord.senses.length ? (
+                      <>
+                        <small className="vocab-peek-senses-label">Acepciones</small>
+                        <span className="vocab-peek-senses">
+                          {peekWord.senses.slice(0, 3).join(" · ")}
+                        </span>
+                      </>
+                    ) : null}
                   </span>
                 ) : peekWord.meaning === "guardada" ? (
                   <span className="vocab-peek-meaning">
@@ -1192,7 +1241,10 @@ export default function HomePage() {
                   className="audio-btn"
                   type="button"
                   aria-label="Escuchar pronunciación"
-                  onClick={() => speakWord(peekWord.word, peekWord.language || "en")}
+                  onClick={() => {
+                    bumpPeekTimer();
+                    speakWord(peekWord.word, peekWord.language || "en");
+                  }}
                 >
                   <IconSpeaker />
                 </button>
