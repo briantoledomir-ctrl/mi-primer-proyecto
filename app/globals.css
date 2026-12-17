@@ -249,12 +249,19 @@ input {
 
 .panel-label {
   flex: 0 0 auto;
-  padding: 6px 10px 0;
+  position: relative;
+  z-index: 2;
+  padding: 6px 10px 4px;
   font-size: 0.72rem;
   font-weight: 750;
   letter-spacing: 0.03em;
   color: var(--blue);
   text-transform: uppercase;
+  background: var(--card);
+}
+
+.panel-spanish .panel-label {
+  background: #eff6ff;
 }
 
 .panel-english .panel-label {
