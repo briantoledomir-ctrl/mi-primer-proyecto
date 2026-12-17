@@ -1379,7 +1379,11 @@ export default function HomePage() {
                     disabled={loading}
                     onClick={() => handleTalkRowTap(item)}
                   >
-                    {item.calling ? <span className="calling-pill">{item.calling}</span> : null}
+                    {item.calling ? (
+                      <span className="calling-pill">{item.calling}</span>
+                    ) : (
+                      <span className="calling-pill-spacer" aria-hidden="true" />
+                    )}
                     <p className="talk-row-speaker">{item.speaker}</p>
                     <p className="talk-row-title">{item.title}</p>
                     <p className="talk-row-meta">
