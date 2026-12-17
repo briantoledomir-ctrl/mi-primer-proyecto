@@ -1105,7 +1105,10 @@ export default function HomePage() {
             {peekWord ? (
               <div className="vocab-peek-row">
                 <span className="vocab-peek-word">{peekWord.word}</span>
-                <span className="vocab-peek-meaning">{peekWord.meaning}</span>
+                <span className="vocab-peek-meaning">
+                  <small>Significado</small>
+                  {peekWord.meaning}
+                </span>
                 <button
                   className="audio-btn audio-btn-sm"
                   type="button"
