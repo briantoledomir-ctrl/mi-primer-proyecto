@@ -134,13 +134,82 @@ function remapCuesByWordProgress(slaveCues, masterCues) {
   });
 }
 
-function speakWord(word, lang) {
+const spokenAudioCache = new Map();
+let currentSpokenAudio = null;
+
+function pickBrowserVoice(lang) {
+  if (typeof window === "undefined" || !window.speechSynthesis) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+
+  const prefixes = lang === "es" ? ["es-us", "es-mx", "es-es", "es"] : ["en-us", "en-gb", "en"];
+  const scored = voices
+    .map((voice) => {
+      const voiceLang = String(voice.lang || "").toLowerCase();
+      const name = String(voice.name || "").toLowerCase();
+      const langScore = prefixes.findIndex((prefix) => voiceLang.startsWith(prefix));
+      if (langScore < 0) return null;
+      let quality = 0;
+      if (name.includes("google")) quality += 6;
+      if (name.includes("neural") || name.includes("natural") || name.includes("premium")) quality += 4;
+      if (name.includes("enhanced") || name.includes("samantha") || name.includes("aria")) quality += 2;
+      if (!voice.localService) quality += 1;
+      return { voice, score: quality * 10 - langScore };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score);
+
+  return scored[0]?.voice || null;
+}
+
+function speakWithBrowser(word, lang) {
   if (typeof window === "undefined" || !window.speechSynthesis) return;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(word);
-  utterance.lang = lang === "es" ? "es-ES" : "en-US";
-  utterance.rate = 0.92;
+  utterance.lang = lang === "es" ? "es-US" : "en-US";
+  utterance.rate = 0.9;
+  utterance.pitch = 1;
+  const voice = pickBrowserVoice(lang);
+  if (voice) utterance.voice = voice;
   window.speechSynthesis.speak(utterance);
+}
+
+async function speakWord(word, lang) {
+  if (typeof window === "undefined") return;
+
+  if (currentSpokenAudio) {
+    currentSpokenAudio.pause();
+    currentSpokenAudio = null;
+  }
+  window.speechSynthesis?.cancel();
+
+  const cacheKey = `${lang}:${fold(word)}`;
+  try {
+    let objectUrl = spokenAudioCache.get(cacheKey);
+    if (!objectUrl) {
+      const response = await fetch("/api/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: word, lang }),
+      });
+      if (!response.ok) throw new Error("speak failed");
+      const blob = await response.blob();
+      if (!blob.size) throw new Error("empty audio");
+      objectUrl = URL.createObjectURL(blob);
+      spokenAudioCache.set(cacheKey, objectUrl);
+      if (spokenAudioCache.size > 80) {
+        const oldest = spokenAudioCache.keys().next().value;
+        URL.revokeObjectURL(spokenAudioCache.get(oldest));
+        spokenAudioCache.delete(oldest);
+      }
+    }
+
+    const audio = new Audio(objectUrl);
+    currentSpokenAudio = audio;
+    await audio.play();
+  } catch {
+    speakWithBrowser(word, lang);
+  }
 }
 
 function wordProgressInCues(cues, time) {
