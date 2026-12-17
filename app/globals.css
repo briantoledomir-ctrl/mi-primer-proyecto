@@ -463,7 +463,7 @@ input {
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: #fff;
   overflow: hidden;
 }
 
@@ -474,6 +474,7 @@ input {
   gap: 8px;
   padding: 10px 12px 8px;
   flex: 0 0 auto;
+  background: #fff;
 }
 
 .back-btn {
@@ -515,8 +516,8 @@ input {
 .stage-video {
   flex: 0 0 32%;
   min-height: 180px;
-  margin: 0 12px;
-  border-radius: 16px;
+  margin: 0;
+  border-radius: 0;
   overflow: hidden;
   background: #0f172a;
 }
@@ -535,10 +536,10 @@ input {
 .stage-sheet {
   flex: 1 1 auto;
   min-height: 0;
-  margin-top: 10px;
+  margin-top: 0;
   background: #fff;
-  border-radius: 22px 22px 0 0;
-  box-shadow: 0 -6px 24px rgba(17, 24, 39, 0.05);
+  border-radius: 0;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -638,9 +639,10 @@ input {
 
 .vocab-peek {
   flex: 0 0 auto;
-  margin: 0 10px 10px;
-  padding: 6px 10px;
-  border-radius: 12px;
+  margin: 0;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  border-radius: 0;
+  border-top: 1px solid var(--line);
   background: var(--blue-soft);
   transition: padding 0.2s ease;
 }
