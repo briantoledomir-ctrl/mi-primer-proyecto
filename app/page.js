@@ -218,92 +218,90 @@ async function speakWord(word, lang) {
   }
 }
 
-function wordProgressInCues(cues, time) {
-  const words = masterWordTimes(cues);
-  if (!words.length) return 0;
-  if (time <= words[0].start) return 0;
-  for (let i = 0; i < words.length; i += 1) {
-    if (time < words[i].end || i === words.length - 1) {
-      const span = Math.max(0.05, words[i].end - words[i].start);
-      const local = Math.min(0.999, Math.max(0, (time - words[i].start) / span));
-      return i + local;
-    }
-  }
-  return words.length - 1;
+function cueStructureKey(cues) {
+  if (!cues?.length) return "empty";
+  return `${cues.length}:${Number(cues[0].start).toFixed(2)}:${Number(cues[cues.length - 1].end).toFixed(2)}`;
 }
 
-function positionFromWordProgress(cues, wordProgress) {
-  const words = allWords(cues);
-  if (!words.length) return { cueIndex: -1, wordIndex: -1, progress: 0 };
-  const index = Math.min(words.length - 1, Math.max(0, wordProgress));
-  const current = words[Math.floor(index)];
-  const local = index - Math.floor(index);
-  return {
-    cueIndex: current.cueIndex,
-    wordIndex: current.wordIndex,
-    progress: current.cueIndex + local,
-  };
-}
-
-function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, bubble, syncWith }) {
+function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, bubble }) {
   const viewportRef = useRef(null);
   const trackRef = useRef(null);
   const lineRefs = useRef([]);
   const offsetRef = useRef(0);
   const rafRef = useRef(0);
-  const lastProgressRef = useRef(0);
-  const glowRef = useRef(new Map());
-  const [, setGlowTick] = useState(0);
+  const timeRef = useRef(time);
+  const cuesRef = useRef(cues);
+  const cueHoldRef = useRef(-1);
+  const wordHoldRef = useRef({ cue: -1, word: -1, time: 0 });
+  const [highlight, setHighlight] = useState({ cueIndex: -1, wordIndex: -1 });
 
-  const master = syncWith?.length ? syncWith : cues;
-  const started = time >= (master[0]?.start ?? Number.POSITIVE_INFINITY);
-  const masterWordProgress = started ? wordProgressInCues(master, time) : 0;
-  const masterWordCount = Math.max(1, allWords(master).length);
-  const slaveWordCount = Math.max(1, allWords(cues).length);
-  const mappedProgress = syncWith?.length
-    ? (masterWordProgress / masterWordCount) * slaveWordCount
-    : null;
-
-  const synced = mappedProgress == null ? null : positionFromWordProgress(cues, mappedProgress);
-  const cueIndex =
-    synced?.cueIndex ?? (started ? activeCueIndex(cues, time) : -1);
-  const cue = cueIndex >= 0 ? cues[cueIndex] : null;
-  const wordIndex =
-    synced?.wordIndex ?? (cue ? activeWordIndex(cue, time) : -1);
-  const progress =
-    synced?.progress ?? (started ? cueProgress(cues, time) : 0);
+  timeRef.current = time;
+  cuesRef.current = cues;
+  const structureKey = cueStructureKey(cues);
 
   useEffect(() => {
     lineRefs.current = lineRefs.current.slice(0, cues.length);
     offsetRef.current = 0;
-    lastProgressRef.current = 0;
-    glowRef.current = new Map();
-  }, [cues]);
-
-  useEffect(() => {
-    if (cueIndex < 0 || wordIndex < 0) return undefined;
-    const key = `${language}-${cueIndex}-${wordIndex}`;
-    const until = Date.now() + 1100;
-    glowRef.current.set(key, until);
-    setGlowTick((value) => value + 1);
-    const timer = window.setTimeout(() => {
-      glowRef.current.delete(key);
-      setGlowTick((value) => value + 1);
-    }, 1150);
-    return () => window.clearTimeout(timer);
-  }, [cueIndex, wordIndex, language]);
+    cueHoldRef.current = -1;
+    wordHoldRef.current = { cue: -1, word: -1, time: 0 };
+    setHighlight({ cueIndex: -1, wordIndex: -1 });
+    if (trackRef.current) trackRef.current.style.transform = "translate3d(0, 0, 0)";
+  }, [structureKey, language, cues.length]);
 
   useEffect(() => {
     const tick = () => {
       const viewport = viewportRef.current;
       const track = trackRef.current;
-      if (!viewport || !track || !cues.length) {
+      const currentTime = timeRef.current;
+      const liveCues = cuesRef.current;
+
+      if (!viewport || !track || !liveCues.length) {
         rafRef.current = requestAnimationFrame(tick);
         return;
       }
 
-      const index = Math.min(cues.length - 1, Math.max(0, Math.floor(progress)));
-      const nextIndex = Math.min(cues.length - 1, index + 1);
+      let cueIndex = activeCueIndex(liveCues, currentTime);
+      // Stick with the current cue a moment so boundary flicker does not jump.
+      const held = cueHoldRef.current;
+      if (held >= 0 && held < liveCues.length) {
+        const heldCue = liveCues[held];
+        if (currentTime >= heldCue.start - 0.04 && currentTime < heldCue.end + 0.12) {
+          cueIndex = held;
+        }
+      }
+      if (cueIndex >= 0) cueHoldRef.current = cueIndex;
+
+      const cue = cueIndex >= 0 ? liveCues[cueIndex] : null;
+      const placeholder = !cue || cue.text.trim() === "…";
+      let wordIndex = placeholder || !cue ? -1 : activeWordIndex(cue, currentTime);
+      if (cue && wordIndex >= 0) {
+        const maxWord = Math.max(0, splitWords(cue.text).length - 1);
+        wordIndex = Math.min(wordIndex, maxWord);
+      }
+
+      // While time moves forward, never highlight an earlier word in the same cue.
+      const hold = wordHoldRef.current;
+      if (cueIndex === hold.cue && currentTime + 0.01 >= hold.time && wordIndex >= 0) {
+        wordIndex = Math.max(hold.word, wordIndex);
+      }
+      if (cueIndex !== hold.cue) {
+        wordHoldRef.current = { cue: cueIndex, word: wordIndex, time: currentTime };
+      } else if (wordIndex >= hold.word) {
+        wordHoldRef.current = { cue: cueIndex, word: wordIndex, time: currentTime };
+      } else if (currentTime + 0.25 < hold.time) {
+        // Large seek backward.
+        wordHoldRef.current = { cue: cueIndex, word: wordIndex, time: currentTime };
+      } else {
+        wordIndex = hold.word;
+      }
+
+      setHighlight((prev) =>
+        prev.cueIndex === cueIndex && prev.wordIndex === wordIndex ? prev : { cueIndex, wordIndex },
+      );
+
+      const progress = currentTime < (liveCues[0]?.start ?? 0) ? 0 : cueProgress(liveCues, currentTime);
+      const index = Math.min(liveCues.length - 1, Math.max(0, Math.floor(progress)));
+      const nextIndex = Math.min(liveCues.length - 1, index + 1);
       const local = progress - index;
       const currentNode = lineRefs.current[index];
       const nextNode = lineRefs.current[nextIndex];
@@ -317,14 +315,14 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
         const target = targetCenter - viewport.clientHeight / 2;
         const max = Math.max(0, track.scrollHeight - viewport.clientHeight);
         const clamped = Math.min(max, Math.max(0, target));
-        const movingForward = progress + 0.002 >= lastProgressRef.current;
-        lastProgressRef.current = progress;
-        const easing = movingForward ? 0.045 : 0.08;
-        if (movingForward && clamped < offsetRef.current) {
-          // Keep the track from jumping backward while the talk advances.
-          offsetRef.current += (clamped - offsetRef.current) * 0.012;
+        const delta = clamped - offsetRef.current;
+        // Soft follow; resist tiny backward jitter while playing.
+        if (delta >= 0) {
+          offsetRef.current += delta * 0.055;
+        } else if (delta < -48) {
+          offsetRef.current += delta * 0.1;
         } else {
-          offsetRef.current += (clamped - offsetRef.current) * easing;
+          offsetRef.current += delta * 0.015;
         }
         track.style.transform = `translate3d(0, ${-offsetRef.current}px, 0)`;
       }
@@ -334,13 +332,13 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
 
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [cues, progress]);
+  }, [structureKey, language]);
 
   if (!cues.length) {
     return <p className="panel-empty">{emptyText}</p>;
   }
 
-  const now = Date.now();
+  const { cueIndex, wordIndex } = highlight;
 
   return (
     <div className="teleprompter" ref={viewportRef}>
@@ -350,16 +348,16 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
           return (
             <p
               className="cue"
-              key={`${language}-${item.start}-${index}`}
+              key={`${language}-${index}-${Number(item.start).toFixed(2)}`}
               ref={(node) => {
                 lineRefs.current[index] = node;
               }}
             >
               {words.map((word, wordAt) => {
                 const key = `${language}-${index}-${wordAt}`;
-                const glowing = (glowRef.current.get(key) || 0) > now;
+                const isNow = index === cueIndex && wordAt === wordIndex;
                 let classNameWord = "word";
-                if (glowing) classNameWord += " glow";
+                if (isNow) classNameWord += " is-now";
                 if (selectedKey === key) classNameWord += " tapped";
                 return (
                   <button
@@ -816,7 +814,6 @@ export default function HomePage() {
               cues={englishCues}
               time={time}
               language="en"
-              syncWith={talk.spokenLanguage === "es" ? spanishCues : null}
               emptyText="No hay texto en inglés para este discurso."
               onWordTap={handleWordTap}
               selectedKey={selectedKey}
@@ -830,8 +827,6 @@ export default function HomePage() {
               cues={spanishCues}
               time={time}
               language="es"
-              // Same cue times as English when Google-translated — no word-progress remap.
-              syncWith={useGoogleSpanish ? null : talk.spokenLanguage === "en" ? englishCues : null}
               emptyText={
                 useGoogleSpanish || talk.needsTranslation
                   ? "Traduciendo el español…"
