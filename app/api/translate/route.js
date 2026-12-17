@@ -17,7 +17,7 @@ export async function POST(request) {
 
   try {
     const langpair = body?.langpair === "es|en" ? "es|en" : "en|es";
-    const translated = await translateText(body?.text, langpair);
+    const translated = await translateText(body?.text, langpair, body?.context || "");
     return Response.json({
       spanish: langpair === "en|es" ? translated : undefined,
       english: langpair === "es|en" ? translated : undefined,

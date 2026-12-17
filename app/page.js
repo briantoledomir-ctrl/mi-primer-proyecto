@@ -70,27 +70,199 @@ function cueProgress(cues, time) {
   return cues.length - 1;
 }
 
-function speakWord(word, lang) {
+function masterWordTimes(cues) {
+  const words = [];
+  for (const cue of cues) {
+    const parts = splitWords(cue.text);
+    parts.forEach((_, wordAt) => {
+      const start = wordStartTime(cue, wordAt);
+      const end = wordAt + 1 < parts.length ? wordStartTime(cue, wordAt + 1) : cue.end;
+      words.push({ start, end: Math.max(end, start + 0.05) });
+    });
+  }
+  return words;
+}
+
+function allWords(cues) {
+  const words = [];
+  cues.forEach((cue, cueIndex) => {
+    splitWords(cue.text).forEach((word, wordIndex) => {
+      words.push({ cueIndex, wordIndex, word: cleanWord(word) || word });
+    });
+  });
+  return words;
+}
+
+// Map another language onto the spoken video by matching word progress,
+// so English and Spanish stay on the same part of the talk.
+function remapCuesByWordProgress(slaveCues, masterCues) {
+  if (!slaveCues.length) return [];
+  if (!masterCues.length) return slaveCues.map((cue) => ({ ...cue }));
+
+  const masterWords = masterWordTimes(masterCues);
+  const slaveWords = allWords(slaveCues);
+  if (!masterWords.length || !slaveWords.length) {
+    return slaveCues.map((cue) => ({ ...cue }));
+  }
+
+  const timed = slaveCues.map((cue) => ({
+    ...cue,
+    start: Number.POSITIVE_INFINITY,
+    end: 0,
+  }));
+
+  slaveWords.forEach((slave, index) => {
+    const ratio = slaveWords.length === 1 ? 0 : index / (slaveWords.length - 1);
+    const masterIndex = Math.min(
+      masterWords.length - 1,
+      Math.round(ratio * (masterWords.length - 1)),
+    );
+    const master = masterWords[masterIndex];
+    const cue = timed[slave.cueIndex];
+    cue.start = Math.min(cue.start, master.start);
+    cue.end = Math.max(cue.end, master.end);
+  });
+
+  return timed.map((cue, index) => {
+    const start = Number.isFinite(cue.start) ? cue.start : masterCues[0].start;
+    const end = cue.end > start ? cue.end : start + 0.25;
+    return {
+      ...slaveCues[index],
+      start,
+      end: index === timed.length - 1 ? Math.max(end, masterCues[masterCues.length - 1].end) : end,
+    };
+  });
+}
+
+const spokenAudioCache = new Map();
+let currentSpokenAudio = null;
+
+function pickBrowserVoice(lang) {
+  if (typeof window === "undefined" || !window.speechSynthesis) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+
+  const prefixes = lang === "es" ? ["es-us", "es-mx", "es-es", "es"] : ["en-us", "en-gb", "en"];
+  const scored = voices
+    .map((voice) => {
+      const voiceLang = String(voice.lang || "").toLowerCase();
+      const name = String(voice.name || "").toLowerCase();
+      const langScore = prefixes.findIndex((prefix) => voiceLang.startsWith(prefix));
+      if (langScore < 0) return null;
+      let quality = 0;
+      if (name.includes("google")) quality += 6;
+      if (name.includes("neural") || name.includes("natural") || name.includes("premium")) quality += 4;
+      if (name.includes("enhanced") || name.includes("samantha") || name.includes("aria")) quality += 2;
+      if (!voice.localService) quality += 1;
+      return { voice, score: quality * 10 - langScore };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score);
+
+  return scored[0]?.voice || null;
+}
+
+function speakWithBrowser(word, lang) {
   if (typeof window === "undefined" || !window.speechSynthesis) return;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(word);
-  utterance.lang = lang === "es" ? "es-ES" : "en-US";
-  utterance.rate = 0.92;
+  utterance.lang = lang === "es" ? "es-US" : "en-US";
+  utterance.rate = 0.9;
+  utterance.pitch = 1;
+  const voice = pickBrowserVoice(lang);
+  if (voice) utterance.voice = voice;
   window.speechSynthesis.speak(utterance);
 }
 
-function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, bubble }) {
+async function speakWord(word, lang) {
+  if (typeof window === "undefined") return;
+
+  if (currentSpokenAudio) {
+    currentSpokenAudio.pause();
+    currentSpokenAudio = null;
+  }
+  window.speechSynthesis?.cancel();
+
+  const cacheKey = `${lang}:${fold(word)}`;
+  try {
+    let objectUrl = spokenAudioCache.get(cacheKey);
+    if (!objectUrl) {
+      const response = await fetch("/api/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: word, lang }),
+      });
+      if (!response.ok) throw new Error("speak failed");
+      const blob = await response.blob();
+      if (!blob.size) throw new Error("empty audio");
+      objectUrl = URL.createObjectURL(blob);
+      spokenAudioCache.set(cacheKey, objectUrl);
+      if (spokenAudioCache.size > 80) {
+        const oldest = spokenAudioCache.keys().next().value;
+        URL.revokeObjectURL(spokenAudioCache.get(oldest));
+        spokenAudioCache.delete(oldest);
+      }
+    }
+
+    const audio = new Audio(objectUrl);
+    currentSpokenAudio = audio;
+    await audio.play();
+  } catch {
+    speakWithBrowser(word, lang);
+  }
+}
+
+function wordProgressInCues(cues, time) {
+  const words = masterWordTimes(cues);
+  if (!words.length) return 0;
+  if (time <= words[0].start) return 0;
+  for (let i = 0; i < words.length; i += 1) {
+    if (time < words[i].end || i === words.length - 1) {
+      const span = Math.max(0.05, words[i].end - words[i].start);
+      const local = Math.min(0.999, Math.max(0, (time - words[i].start) / span));
+      return i + local;
+    }
+  }
+  return words.length - 1;
+}
+
+function positionFromWordProgress(cues, wordProgress) {
+  const words = allWords(cues);
+  if (!words.length) return { cueIndex: -1, wordIndex: -1, progress: 0 };
+  const index = Math.min(words.length - 1, Math.max(0, wordProgress));
+  const current = words[Math.floor(index)];
+  const local = index - Math.floor(index);
+  return {
+    cueIndex: current.cueIndex,
+    wordIndex: current.wordIndex,
+    progress: current.cueIndex + local,
+  };
+}
+
+function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, bubble, syncWith }) {
   const viewportRef = useRef(null);
   const trackRef = useRef(null);
   const lineRefs = useRef([]);
   const offsetRef = useRef(0);
   const rafRef = useRef(0);
 
-  const started = time >= (cues[0]?.start ?? Number.POSITIVE_INFINITY);
-  const cueIndex = started ? activeCueIndex(cues, time) : -1;
+  const master = syncWith?.length ? syncWith : cues;
+  const started = time >= (master[0]?.start ?? Number.POSITIVE_INFINITY);
+  const masterWordProgress = started ? wordProgressInCues(master, time) : 0;
+  const masterWordCount = Math.max(1, allWords(master).length);
+  const slaveWordCount = Math.max(1, allWords(cues).length);
+  const mappedProgress = syncWith?.length
+    ? (masterWordProgress / masterWordCount) * slaveWordCount
+    : null;
+
+  const synced = mappedProgress == null ? null : positionFromWordProgress(cues, mappedProgress);
+  const cueIndex =
+    synced?.cueIndex ?? (started ? activeCueIndex(cues, time) : -1);
   const cue = cueIndex >= 0 ? cues[cueIndex] : null;
-  const wordIndex = cue ? activeWordIndex(cue, time) : -1;
-  const progress = started ? cueProgress(cues, time) : 0;
+  const wordIndex =
+    synced?.wordIndex ?? (cue ? activeWordIndex(cue, time) : -1);
+  const progress =
+    synced?.progress ?? (started ? cueProgress(cues, time) : 0);
 
   useEffect(() => {
     lineRefs.current = lineRefs.current.slice(0, cues.length);
@@ -216,16 +388,34 @@ export default function HomePage() {
     );
   }, [conference, query]);
 
-  const englishCues = talk?.englishCues?.length ? talk.englishCues : talk?.spokenLanguage === "en" ? talk.cues : [];
+  const englishCues = useMemo(() => {
+    if (!talk) return [];
+    const native = talk.englishCues?.length
+      ? talk.englishCues
+      : talk.spokenLanguage === "en"
+        ? talk.cues
+        : [];
+    if (!native.length) return [];
+    if (talk.spokenLanguage === "en") return native;
+    const timeline = talk.cues?.length ? talk.cues : talk.spanishCues || [];
+    return remapCuesByWordProgress(native, timeline);
+  }, [talk]);
+
   const spanishCues = useMemo(() => {
     if (!talk) return [];
-    if (talk.spanishCues?.length) return talk.spanishCues;
-    if (talk.spokenLanguage === "es") return talk.cues;
-    if (!talk.needsTranslation) return [];
-    return (talk.cues || []).map((cue, index) => ({
-      ...cue,
-      text: translations[index] || cue.text,
-    }));
+    let native = [];
+    if (talk.spanishCues?.length) native = talk.spanishCues;
+    else if (talk.spokenLanguage === "es") native = talk.cues;
+    else if (talk.needsTranslation) {
+      native = (talk.cues || []).map((cue, index) => ({
+        ...cue,
+        text: translations[index] || cue.text,
+      }));
+    }
+    if (!native.length) return [];
+    if (talk.spokenLanguage === "es" || talk.needsTranslation) return native;
+    const timeline = talk.cues?.length ? talk.cues : talk.englishCues || [];
+    return remapCuesByWordProgress(native, timeline);
   }, [talk, translations]);
 
   useEffect(() => {
@@ -352,19 +542,22 @@ export default function HomePage() {
     }
   }
 
-  async function handleWordTap({ key, word, language, start }) {
+  async function handleWordTap({ key, word, language, start, cueIndex, wordIndex }) {
     const cleaned = cleanWord(word);
     if (!cleaned) return;
 
     pauseAt(start);
     speakWord(cleaned, language);
 
-    const cacheKey = `${language}:${fold(cleaned)}`;
+    const cacheKey = `${language}:${fold(cleaned)}:${cueIndex}:${wordIndex}`;
     const cached = meaningCache[cacheKey];
     setSelectedKey(key);
     setBubble({ word: cleaned, meaning: cached || "…" });
 
     if (cached) return;
+
+    const sourceCues = language === "en" ? englishCues : spanishCues;
+    const context = sourceCues[cueIndex]?.text || cleaned;
 
     try {
       const response = await fetch("/api/translate", {
@@ -372,6 +565,7 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text: cleaned,
+          context,
           langpair: language === "es" ? "es|en" : "en|es",
         }),
       });
@@ -450,6 +644,7 @@ export default function HomePage() {
               cues={englishCues}
               time={time}
               language="en"
+              syncWith={talk.spokenLanguage === "es" ? spanishCues : null}
               emptyText="No hay texto en inglés para este discurso."
               onWordTap={handleWordTap}
               selectedKey={selectedKey}
@@ -463,6 +658,7 @@ export default function HomePage() {
               cues={spanishCues}
               time={time}
               language="es"
+              syncWith={talk.spokenLanguage === "en" ? englishCues : null}
               emptyText={
                 talk.needsTranslation
                   ? "Traduciendo el español…"
