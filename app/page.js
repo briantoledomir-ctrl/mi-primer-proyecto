@@ -48,20 +48,40 @@ function IconClock() {
 }
 
 function IconHeart({ filled = false }) {
+  // SF Symbols–style heart, square viewBox, optically centered.
+  const d =
+    "M12 21.35 10.55 20.03C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35Z";
   return filled ? (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <path fill="currentColor" d={d} />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+      <path d={d} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function IconCheck() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 12.5 10 17.5 19 7.5"
+        stroke="currentColor"
+        strokeWidth={ICON_STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function IconPlay() {
+  return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path
         fill="currentColor"
-        d="M12 21s-6.7-4.2-9.2-8.1C1 10 2.1 6.8 5.2 6.1c1.9-.4 3.7.4 4.8 1.9 1.1-1.5 2.9-2.3 4.8-1.9 3.1.7 4.2 3.9 2.4 6.8C18.7 16.8 12 21 12 21Z"
-      />
-    </svg>
-  ) : (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 20.3s-6.2-3.9-8.5-7.5C1.8 10.2 2.8 7.2 5.6 6.6c1.7-.4 3.3.4 4.3 1.8 1-1.4 2.6-2.2 4.3-1.8 2.8.6 3.8 3.6 2.1 6.2C18.2 16.4 12 20.3 12 20.3Z"
-        stroke="currentColor"
-        strokeWidth={ICON_STROKE}
-        strokeLinejoin="round"
+        d="M9.2 6.8c-.7-.4-1.7.1-1.7.9v8.6c0 .8 1 1.3 1.7.9l7.2-4.3c.7-.4.7-1.4 0-1.8L9.2 6.8Z"
       />
     </svg>
   );
@@ -125,6 +145,16 @@ function fold(value) {
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase();
+}
+
+function oneLineCalling(calling, maxChars = 44) {
+  const text = String(calling || "").trim();
+  if (!text) return "";
+  if (text.length <= maxChars) return text;
+  const cut = text.slice(0, maxChars);
+  const at = cut.lastIndexOf(" ");
+  const base = (at > 18 ? cut.slice(0, at) : cut).trim();
+  return `${base}…`;
 }
 
 function isMeaningPending(meaning) {
@@ -568,7 +598,10 @@ export default function HomePage() {
   const [peekWord, setPeekWord] = useState(null);
   const [meaningCache, setMeaningCache] = useState({});
   const [heartBurstId, setHeartBurstId] = useState("");
+  const [videoStarted, setVideoStarted] = useState(false);
   const videoRef = useRef(null);
+  const sessionSheetRef = useRef(null);
+  const sessionTouchRef = useRef({ startY: 0 });
   const playerRef = useRef(null);
   const playbackTimeRef = useRef(0);
   const wordTapRef = useRef({ key: "", at: 0 });
@@ -676,6 +709,9 @@ export default function HomePage() {
               const current = playerRef.current?.getCurrentTime?.();
               if (typeof current === "number") setTime(current);
             }, 120);
+          },
+          onStateChange: (event) => {
+            if (event?.data === 1) setVideoStarted(true);
           },
         },
       });
@@ -1066,6 +1102,7 @@ export default function HomePage() {
     setTalk(null);
     setTalkMeta(meta);
     setTime(0);
+    setVideoStarted(false);
     setTranslations({});
     setSelectedKey("");
     setSavedWordKey("");
@@ -1105,6 +1142,7 @@ export default function HomePage() {
   if (talk) {
     const speaker = talkMeta?.speaker || talk.speaker || talk.title;
     const calling = talkMeta?.calling || talk.calling || "";
+    const poster = talkMeta?.photo || talk.photo || "";
     return (
       <main className="app-stage">
         <header className="stage-header">
@@ -1115,6 +1153,7 @@ export default function HomePage() {
             onClick={() => {
               setTalk(null);
               setTalkMeta(null);
+              setVideoStarted(false);
             }}
           >
             <IconBack />
@@ -1126,23 +1165,61 @@ export default function HomePage() {
           <span aria-hidden="true" />
         </header>
 
-        <section className="stage-video">
+        <section className={`stage-video${videoStarted ? " is-playing" : ""}`}>
           {talk.video?.type === "mp4" ? (
-            <video
-              ref={videoRef}
-              src={talk.video.src}
-              controls
-              playsInline
-              preload="metadata"
-              onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
-              onLoadedMetadata={(event) => {
-                const slug = talkMeta?.slug;
-                if (slug) rememberTalkDuration(slug, event.currentTarget.duration);
-              }}
-            />
+            <>
+              <video
+                ref={videoRef}
+                src={talk.video.src}
+                poster={poster || undefined}
+                controls={videoStarted}
+                playsInline
+                preload="metadata"
+                onPlay={() => setVideoStarted(true)}
+                onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
+                onLoadedMetadata={(event) => {
+                  const slug = talkMeta?.slug;
+                  if (slug) rememberTalkDuration(slug, event.currentTarget.duration);
+                }}
+              />
+              {!videoStarted ? (
+                <button
+                  className="video-play-overlay"
+                  type="button"
+                  aria-label="Reproducir"
+                  style={poster ? { backgroundImage: `url(${poster})` } : undefined}
+                  onClick={() => {
+                    const video = videoRef.current;
+                    setVideoStarted(true);
+                    if (video) {
+                      video.play?.().catch(() => {});
+                    }
+                  }}
+                >
+                  <span className="video-play-btn">
+                    <IconPlay />
+                  </span>
+                </button>
+              ) : null}
+            </>
           ) : talk.video?.type === "youtube" ? (
-            <div className="youtube-box">
+            <div className="youtube-box" style={poster && !videoStarted ? { backgroundImage: `url(${poster})` } : undefined}>
               <div id="youtube-player" />
+              {!videoStarted ? (
+                <button
+                  className="video-play-overlay is-youtube"
+                  type="button"
+                  aria-label="Reproducir"
+                  onClick={() => {
+                    setVideoStarted(true);
+                    playerRef.current?.playVideo?.();
+                  }}
+                >
+                  <span className="video-play-btn">
+                    <IconPlay />
+                  </span>
+                </button>
+              ) : null}
             </div>
           ) : (
             <p className="panel-empty">Este discurso no trae video.</p>
@@ -1150,8 +1227,7 @@ export default function HomePage() {
         </section>
 
         <div className="stage-sheet">
-          <section className="lang-block">
-            <div className="lang-pill">Inglés</div>
+          <section className="lang-block lang-en" aria-label="Inglés">
             <Teleprompter
               cues={englishCues}
               time={time}
@@ -1163,8 +1239,7 @@ export default function HomePage() {
             />
           </section>
 
-          <section className="lang-block">
-            <div className="lang-pill">Español</div>
+          <section className="lang-block lang-es" aria-label="Español">
             <Teleprompter
               cues={spanishCues}
               time={time}
@@ -1291,41 +1366,6 @@ export default function HomePage() {
         </button>
       </div>
 
-      {sessionsOpen ? (
-        <section className="sheet">
-          <p className="sheet-title">Conferencias generales</p>
-          {(sessionList?.years || []).map((yearBlock) => (
-            <div className="year-block" key={yearBlock.year}>
-              <button
-                className="year-toggle"
-                type="button"
-                onClick={() => setOpenYear((current) => (current === yearBlock.year ? "" : yearBlock.year))}
-              >
-                {yearBlock.year}
-              </button>
-              {openYear === yearBlock.year ? (
-                <div className="session-list">
-                  {yearBlock.sessions.map((session) => (
-                    <button
-                      key={`${session.year}-${session.month}`}
-                      className={`session-item${
-                        conference?.year === session.year && conference?.month === session.month ? " current" : ""
-                      }`}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => selectConference(session.year, session.month)}
-                    >
-                      {session.season}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ))}
-          {!sessionList?.years?.length ? <p className="hint">Cargando el historial…</p> : null}
-        </section>
-      ) : null}
-
       {vocabOpen ? (
         <section className="sheet vocab-sheet">
           <p className="sheet-title">{vocabFocusTalk ? "Vocabulario del discurso" : "Vocabulario"}</p>
@@ -1378,12 +1418,12 @@ export default function HomePage() {
             ))
           )}
         </section>
-      ) : null}
-
-      {!sessionsOpen && !vocabOpen ? (
+      ) : (
         <section className="conference">
           <p className="eyebrow conference-eyebrow">Conferencia General</p>
-          <h2 className="conference-heading">{conferenceHeading}</h2>
+          <h2 className="conference-heading" key={conferenceHeading}>
+            {conferenceHeading}
+          </h2>
 
           <div className="search-wrap">
             <IconSearch />
@@ -1406,7 +1446,7 @@ export default function HomePage() {
                 formatMinutes(item.duration) ||
                 "";
               return (
-                <article className="talk-row" key={item.slug}>
+                <article className={`talk-row${item.calling ? " has-calling" : ""}`} key={item.slug}>
                   <button
                     className="talk-row-photo"
                     type="button"
@@ -1431,25 +1471,15 @@ export default function HomePage() {
                     disabled={loading}
                     onClick={() => handleTalkRowTap(item)}
                   >
-                    {item.calling ? (
-                      <span className="calling-pill">{item.calling}</span>
-                    ) : (
-                      <span className="calling-pill-spacer" aria-hidden="true" />
-                    )}
+                    {item.calling ? <span className="calling-pill">{oneLineCalling(item.calling)}</span> : null}
                     <p className="talk-row-speaker">{item.speaker}</p>
                     <p className="talk-row-title">{item.title}</p>
-                    <p className="talk-row-meta">
-                      {durationLabel ? (
-                        <>
-                          <IconClock />
-                          {durationLabel}
-                        </>
-                      ) : (
-                        <span className="talk-row-meta-spacer" aria-hidden="true">
-                          &nbsp;
-                        </span>
-                      )}
-                    </p>
+                    {durationLabel ? (
+                      <p className="talk-row-meta">
+                        <IconClock />
+                        {durationLabel}
+                      </p>
+                    ) : null}
                   </button>
                   <button
                     className={`heart-btn${liked ? " liked" : ""}`}
@@ -1469,6 +1499,72 @@ export default function HomePage() {
             <p className="hint">No hay discursos que coincidan con la búsqueda.</p>
           ) : null}
         </section>
+      )}
+
+      {sessionsOpen ? (
+        <div
+          className="session-sheet-backdrop"
+          role="presentation"
+          onClick={() => setSessionsOpen(false)}
+        >
+          <section
+            className="session-sheet"
+            role="dialog"
+            aria-label="Elegir sesión de Conferencia General"
+            ref={sessionSheetRef}
+            onClick={(event) => event.stopPropagation()}
+            onTouchStart={(event) => {
+              sessionTouchRef.current.startY = event.touches[0]?.clientY || 0;
+            }}
+            onTouchEnd={(event) => {
+              const endY = event.changedTouches[0]?.clientY || 0;
+              if (endY - sessionTouchRef.current.startY > 72) setSessionsOpen(false);
+            }}
+          >
+            <div className="session-sheet-handle" aria-hidden="true" />
+            <p className="session-sheet-help">
+              Una sesión es una Conferencia General (abril u octubre). Elige una para ver sus discursos.
+            </p>
+            <div className="session-sheet-list">
+              {(sessionList?.years || []).map((yearBlock) => (
+                <div className="year-block" key={yearBlock.year}>
+                  <button
+                    className="year-toggle"
+                    type="button"
+                    onClick={() => setOpenYear((current) => (current === yearBlock.year ? "" : yearBlock.year))}
+                  >
+                    {yearBlock.year}
+                  </button>
+                  {openYear === yearBlock.year ? (
+                    <div className="session-list">
+                      {yearBlock.sessions.map((session) => {
+                        const current =
+                          conference?.year === session.year && conference?.month === session.month;
+                        return (
+                          <button
+                            key={`${session.year}-${session.month}`}
+                            className={`session-item${current ? " current" : ""}`}
+                            type="button"
+                            disabled={loading}
+                            onClick={() => selectConference(session.year, session.month)}
+                          >
+                            <span>{session.season}</span>
+                            {current ? (
+                              <span className="session-check" aria-hidden="true">
+                                <IconCheck />
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+              {!sessionList?.years?.length ? <p className="hint">Cargando el historial…</p> : null}
+            </div>
+          </section>
+        </div>
       ) : null}
     </main>
   );
