@@ -4,10 +4,6 @@ import { translateSentence, translateText } from "../../../lib/talk.js";
 export const runtime = "nodejs";
 
 export async function POST(request) {
-  if (!allowRequest(`translate:${requestKey(request)}`, 180)) {
-    return Response.json({ error: "Espera un momento y vuelve a intentarlo." }, { status: 429 });
-  }
-
   let body;
   try {
     body = await request.json();
@@ -18,6 +14,12 @@ export async function POST(request) {
   try {
     const langpair = body?.langpair === "es|en" ? "es|en" : "en|es";
     const mode = body?.mode === "sentence" ? "sentence" : "word";
+    // Keep separate budgets so sentence prefetch does not starve word lookups.
+    const limit = mode === "sentence" ? 90 : 60;
+    if (!allowRequest(`translate:${mode}:${requestKey(request)}`, limit)) {
+      return Response.json({ error: "Espera un momento y vuelve a intentarlo." }, { status: 429 });
+    }
+
     const wordIndex = Number.isFinite(Number(body?.wordIndex)) ? Number(body.wordIndex) : 0;
     const translated =
       mode === "sentence"
