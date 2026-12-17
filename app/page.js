@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   addVocabWord,
   loadStudioState,
@@ -9,6 +9,8 @@ import {
   vocabTalksNewestFirst,
 } from "../lib/storage.js";
 
+const ICON_STROKE = "1.5";
+
 function IconTemple() {
   return <img className="brand-mark" src="/icons/brand-mark.png" alt="" width={28} height={28} />;
 }
@@ -16,8 +18,8 @@ function IconTemple() {
 function IconCalendar() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="3.5" y="5" width="17" height="15" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M8 3.5v3M16 3.5v3M3.5 9.5h17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="3.5" y="5" width="17" height="15" rx="2.5" stroke="currentColor" strokeWidth={ICON_STROKE} />
+      <path d="M8 3.5v3M16 3.5v3M3.5 9.5h17" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" />
     </svg>
   );
 }
@@ -28,10 +30,10 @@ function IconBook() {
       <path
         d="M5 5.5A2.5 2.5 0 0 1 7.5 3H20v15.5H7.5A2.5 2.5 0 0 0 5 21V5.5Z"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth={ICON_STROKE}
         strokeLinejoin="round"
       />
-      <path d="M5 18.5h12.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M5 18.5h12.5" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" />
     </svg>
   );
 }
@@ -39,8 +41,8 @@ function IconBook() {
 function IconClock() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M12 8v4.5l2.5 1.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth={ICON_STROKE} />
+      <path d="M12 8v4.5l2.5 1.5" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" />
     </svg>
   );
 }
@@ -58,7 +60,7 @@ function IconHeart({ filled = false }) {
       <path
         d="M12 20.3s-6.2-3.9-8.5-7.5C1.8 10.2 2.8 7.2 5.6 6.6c1.7-.4 3.3.4 4.3 1.8 1-1.4 2.6-2.2 4.3-1.8 2.8.6 3.8 3.6 2.1 6.2C18.2 16.4 12 20.3 12 20.3Z"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth={ICON_STROKE}
         strokeLinejoin="round"
       />
     </svg>
@@ -69,8 +71,8 @@ function IconSpeaker() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M4 10v4h3l5 4V6l-5 4H4Z" fill="currentColor" />
-      <path d="M16 9.5a3.5 3.5 0 0 1 0 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <path d="M18.2 7a6 6 0 0 1 0 10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M16 9.5a3.5 3.5 0 0 1 0 5" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" />
+      <path d="M18.2 7a6 6 0 0 1 0 10" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" />
     </svg>
   );
 }
@@ -78,7 +80,13 @@ function IconSpeaker() {
 function IconBack() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M15 5 8 12l7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M15 5 8 12l7 7"
+        stroke="currentColor"
+        strokeWidth={ICON_STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -86,8 +94,8 @@ function IconBack() {
 function IconSearch() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M16.2 16.2 20 20" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth={ICON_STROKE} />
+      <path d="M16.2 16.2 20 20" stroke="currentColor" strokeWidth={ICON_STROKE} strokeLinecap="round" />
     </svg>
   );
 }
@@ -95,7 +103,13 @@ function IconSearch() {
 function IconChevron() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M7 10l5 5 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M7 10l5 5 5-5"
+        stroke="currentColor"
+        strokeWidth={ICON_STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -106,18 +120,41 @@ function formatMinutes(seconds) {
   return `${Math.max(1, Math.round(value / 60))} min`;
 }
 
-function shortCalling(calling) {
-  const text = String(calling || "").trim();
-  if (!text) return "";
-  if (text.length <= 38) return text;
-  return `${text.slice(0, 36)}…`;
-}
-
 function fold(value) {
   return String(value || "")
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase();
+}
+
+function isMeaningPending(meaning) {
+  return String(meaning || "").trim() === "…";
+}
+
+function hasUsableMeaning(meaning) {
+  const text = String(meaning || "").trim();
+  if (!text || text === "…" || text === "Sin significado" || text === "guardada") return false;
+  return true;
+}
+
+function highlightWordInPhrase(phrase, word) {
+  const source = String(phrase || "");
+  const target = String(word || "").trim();
+  if (!source || !target) return source;
+  const foldedTarget = fold(target);
+  const parts = source.split(/(\s+)/);
+  return parts.map((part, index) => {
+    if (!part.trim()) return part;
+    const cleaned = part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    if (fold(cleaned) === foldedTarget) {
+      return (
+        <mark className="vocab-glow" key={`glow-${index}`}>
+          {part}
+        </mark>
+      );
+    }
+    return <Fragment key={`part-${index}`}>{part}</Fragment>;
+  });
 }
 
 function splitWords(text) {
@@ -467,24 +504,26 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
                 if (selectedKey === key) classNameWord += " tapped";
                 if (savedWordKey === key) classNameWord += " saved-burst";
                 return (
-                  <button
-                    type="button"
-                    className={classNameWord}
-                    key={key}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onWordTap?.({
-                        key,
-                        word,
-                        language,
-                        cueIndex: index,
-                        wordIndex: wordAt,
-                        start: wordStartTime(item, wordAt),
-                      });
-                    }}
-                  >
-                    {word}{" "}
-                  </button>
+                  <Fragment key={key}>
+                    <button
+                      type="button"
+                      className={classNameWord}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onWordTap?.({
+                          key,
+                          word,
+                          language,
+                          cueIndex: index,
+                          wordIndex: wordAt,
+                          start: wordStartTime(item, wordAt),
+                        });
+                      }}
+                    >
+                      {word}
+                    </button>
+                    {wordAt < words.length - 1 ? " " : null}
+                  </Fragment>
                 );
               })}
             </p>
@@ -805,7 +844,7 @@ export default function HomePage() {
       }),
     });
     const data = await response.json();
-    const meaning = data.meaning || data.spanish || data.english || "Sin significado";
+    const meaning = data.meaning || data.spanish || data.english || "";
     setMeaningCache((current) => ({ ...current, [cacheKey]: meaning }));
     return meaning;
   }
@@ -890,19 +929,43 @@ export default function HomePage() {
     speakWord(cleaned, language);
 
     setSelectedKey(key);
-    showPeek({ word: cleaned, meaning: "…", language });
+    showPeek({ word: cleaned, meaning: "…", language, cueIndex, wordIndex, key });
 
     try {
       const meaning = await resolveMeaning(cleaned, language, cueIndex, wordIndex);
-      showPeek({ word: cleaned, meaning, language });
+      showPeek({ word: cleaned, meaning, language, cueIndex, wordIndex, key });
       if (doubleTap) {
         flashSavedWord(key);
         await saveWordToVocab({ cleaned, language, cueIndex, wordIndex, meaning });
-        showPeek({ word: cleaned, meaning: `${meaning} · guardada`, language });
+        showPeek({
+          word: cleaned,
+          meaning: hasUsableMeaning(meaning) ? `${meaning} · guardada` : "guardada",
+          language,
+          cueIndex,
+          wordIndex,
+          key,
+        });
       }
     } catch {
-      showPeek({ word: cleaned, meaning: "Sin significado", language });
+      showPeek({ word: cleaned, meaning: "", language, cueIndex, wordIndex, key });
     }
+  }
+
+  async function savePeekWord() {
+    if (!peekWord?.word || peekWord.cueIndex == null || peekWord.wordIndex == null) return;
+    const meaning = hasUsableMeaning(peekWord.meaning) ? peekWord.meaning : peekWord.word;
+    flashSavedWord(peekWord.key || "");
+    await saveWordToVocab({
+      cleaned: peekWord.word,
+      language: peekWord.language || "en",
+      cueIndex: peekWord.cueIndex,
+      wordIndex: peekWord.wordIndex,
+      meaning,
+    });
+    showPeek({
+      ...peekWord,
+      meaning: hasUsableMeaning(peekWord.meaning) ? `${peekWord.meaning} · guardada` : "guardada",
+    });
   }
 
   async function selectConference(year, month) {
@@ -1105,10 +1168,26 @@ export default function HomePage() {
               </div>
               <div className="vocab-peek-row">
                 <span className="vocab-peek-word">{peekWord.word}</span>
-                <span className="vocab-peek-meaning">
-                  <small>Significado</small>
-                  {peekWord.meaning}
-                </span>
+                {isMeaningPending(peekWord.meaning) ? (
+                  <span className="vocab-peek-meaning">
+                    <small>Significado</small>
+                    …
+                  </span>
+                ) : hasUsableMeaning(peekWord.meaning) ? (
+                  <span className="vocab-peek-meaning">
+                    <small>Significado</small>
+                    {peekWord.meaning}
+                  </span>
+                ) : peekWord.meaning === "guardada" ? (
+                  <span className="vocab-peek-meaning">
+                    <small>Vocabulario</small>
+                    Guardada
+                  </span>
+                ) : (
+                  <button className="vocab-peek-save" type="button" onClick={savePeekWord}>
+                    Guardar
+                  </button>
+                )}
                 <button
                   className="audio-btn"
                   type="button"
@@ -1209,7 +1288,10 @@ export default function HomePage() {
             </button>
           ) : null}
           {vocabGroups.length === 0 ? (
-            <p className="hint">Da dos toques a una palabra del discurso para guardarla aquí.</p>
+            <div className="vocab-empty">
+              <IconBook />
+              <p>Da dos toques a una palabra del discurso para guardarla aquí.</p>
+            </div>
           ) : (
             vocabGroups.map((group) => (
               <article className="vocab-group" key={group.talkSlug || group.talkUrl}>
@@ -1224,7 +1306,9 @@ export default function HomePage() {
                       <div>
                         <p className="vocab-en">{item.en}</p>
                         <p className="vocab-es">{item.es}</p>
-                        {item.phraseEn ? <p className="vocab-phrase-en">{item.phraseEn}</p> : null}
+                        {item.phraseEn ? (
+                          <p className="vocab-phrase-en">{highlightWordInPhrase(item.phraseEn, item.en)}</p>
+                        ) : null}
                         {item.phraseEs ? <p className="vocab-phrase-es">{item.phraseEs}</p> : null}
                       </div>
                       <button
@@ -1246,8 +1330,8 @@ export default function HomePage() {
 
       {!sessionsOpen && !vocabOpen ? (
         <section className="conference">
+          <p className="eyebrow conference-eyebrow">Conferencia General</p>
           <h2 className="conference-heading">{conferenceHeading}</h2>
-          <p className="conference-sub">Conferencia General</p>
 
           <div className="search-wrap">
             <IconSearch />
@@ -1295,15 +1379,21 @@ export default function HomePage() {
                     disabled={loading}
                     onClick={() => handleTalkRowTap(item)}
                   >
-                    {item.calling ? <span className="calling-pill">{shortCalling(item.calling)}</span> : null}
+                    {item.calling ? <span className="calling-pill">{item.calling}</span> : null}
                     <p className="talk-row-speaker">{item.speaker}</p>
                     <p className="talk-row-title">{item.title}</p>
-                    {durationLabel ? (
-                      <p className="talk-row-meta">
-                        <IconClock />
-                        {durationLabel}
-                      </p>
-                    ) : null}
+                    <p className="talk-row-meta">
+                      {durationLabel ? (
+                        <>
+                          <IconClock />
+                          {durationLabel}
+                        </>
+                      ) : (
+                        <span className="talk-row-meta-spacer" aria-hidden="true">
+                          &nbsp;
+                        </span>
+                      )}
+                    </p>
                   </button>
                   <button
                     className={`heart-btn${liked ? " liked" : ""}`}
