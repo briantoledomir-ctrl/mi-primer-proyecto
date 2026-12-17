@@ -403,20 +403,21 @@ export default function HomePage() {
 
   const spanishCues = useMemo(() => {
     if (!talk) return [];
-    let native = [];
-    if (talk.spanishCues?.length) native = talk.spanishCues;
-    else if (talk.spokenLanguage === "es") native = talk.cues;
-    else if (talk.needsTranslation) {
-      native = (talk.cues || []).map((cue, index) => ({
-        ...cue,
-        text: translations[index] || cue.text,
-      }));
+    if (talk.spokenLanguage === "es") {
+      return talk.spanishCues?.length ? talk.spanishCues : talk.cues || [];
     }
-    if (!native.length) return [];
-    if (talk.spokenLanguage === "es" || talk.needsTranslation) return native;
-    const timeline = talk.cues?.length ? talk.cues : talk.englishCues || [];
-    return remapCuesByWordProgress(native, timeline);
+
+    // Spanish panel = Google Translate of English cues, same timestamps.
+    // Never use Church Spanish captions (they paraphrase and fall out of sync).
+    const source = talk.englishCues?.length ? talk.englishCues : talk.cues || [];
+    if (!source.length) return [];
+    return source.map((cue, index) => ({
+      ...cue,
+      text: translations[index] || "…",
+    }));
   }, [talk, translations]);
+
+  const useGoogleSpanish = Boolean(talk && talk.spokenLanguage !== "es");
 
   useEffect(() => {
     let cancelled = false;
@@ -482,11 +483,16 @@ export default function HomePage() {
   }, [talk]);
 
   useEffect(() => {
-    if (!talk?.needsTranslation) return undefined;
-    const pending = (talk.cues || [])
+    if (!useGoogleSpanish) return undefined;
+    const source = talk.englishCues?.length ? talk.englishCues : talk.cues || [];
+    if (!source.length) return undefined;
+
+    const focus = Math.max(0, activeCueIndex(source, time));
+    const pending = source
       .map((cue, index) => ({ cue, index }))
       .filter(({ index }) => !translations[index])
-      .slice(0, 3);
+      .sort((a, b) => Math.abs(a.index - focus) - Math.abs(b.index - focus))
+      .slice(0, 6);
     if (!pending.length) return undefined;
 
     let cancelled = false;
@@ -495,7 +501,7 @@ export default function HomePage() {
         const response = await fetch("/api/translate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: cue.text }),
+          body: JSON.stringify({ text: cue.text, mode: "sentence", langpair: "en|es" }),
         });
         const data = await response.json();
         return { index, spanish: data.spanish || data.meaning || "" };
@@ -516,7 +522,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [talk, translations, time]);
+  }, [talk, translations, time, useGoogleSpanish]);
 
   useEffect(() => {
     if (!selectedKey) return undefined;
@@ -658,9 +664,10 @@ export default function HomePage() {
               cues={spanishCues}
               time={time}
               language="es"
-              syncWith={talk.spokenLanguage === "en" ? englishCues : null}
+              // Same cue times as English when Google-translated — no word-progress remap.
+              syncWith={useGoogleSpanish ? null : talk.spokenLanguage === "en" ? englishCues : null}
               emptyText={
-                talk.needsTranslation
+                useGoogleSpanish || talk.needsTranslation
                   ? "Traduciendo el español…"
                   : "No hay texto en español para este discurso."
               }

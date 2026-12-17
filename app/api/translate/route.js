@@ -1,10 +1,10 @@
 import { allowRequest, requestKey } from "../../../lib/limit.js";
-import { translateText } from "../../../lib/talk.js";
+import { translateSentence, translateText } from "../../../lib/talk.js";
 
 export const runtime = "nodejs";
 
 export async function POST(request) {
-  if (!allowRequest(`translate:${requestKey(request)}`, 120)) {
+  if (!allowRequest(`translate:${requestKey(request)}`, 180)) {
     return Response.json({ error: "Espera un momento y vuelve a intentarlo." }, { status: 429 });
   }
 
@@ -17,7 +17,11 @@ export async function POST(request) {
 
   try {
     const langpair = body?.langpair === "es|en" ? "es|en" : "en|es";
-    const translated = await translateText(body?.text, langpair, body?.context || "");
+    const mode = body?.mode === "sentence" ? "sentence" : "word";
+    const translated =
+      mode === "sentence"
+        ? await translateSentence(body?.text, langpair)
+        : await translateText(body?.text, langpair, body?.context || "");
     return Response.json({
       spanish: langpair === "en|es" ? translated : undefined,
       english: langpair === "es|en" ? translated : undefined,
