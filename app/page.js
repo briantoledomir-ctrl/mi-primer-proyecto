@@ -1093,16 +1093,16 @@ export default function HomePage() {
             />
           </section>
 
-          <section className={`vocab-peek${peekWord ? " is-open" : ""}`}>
-            <div className="vocab-peek-bar">
-              <strong>
-                <IconBook /> Vocabulario
-              </strong>
-              <button type="button" onClick={() => openVocab(talkMeta?.slug || "")}>
-                Ver todo ›
-              </button>
-            </div>
-            {peekWord ? (
+          {peekWord ? (
+            <section className="vocab-peek" aria-live="polite">
+              <div className="vocab-peek-bar">
+                <strong>
+                  <IconBook /> Vocabulario
+                </strong>
+                <button type="button" onClick={() => openVocab(talkMeta?.slug || "")}>
+                  Ver todo ›
+                </button>
+              </div>
               <div className="vocab-peek-row">
                 <span className="vocab-peek-word">{peekWord.word}</span>
                 <span className="vocab-peek-meaning">
@@ -1110,7 +1110,7 @@ export default function HomePage() {
                   {peekWord.meaning}
                 </span>
                 <button
-                  className="audio-btn audio-btn-sm"
+                  className="audio-btn"
                   type="button"
                   aria-label="Escuchar pronunciación"
                   onClick={() => speakWord(peekWord.word, peekWord.language || "en")}
@@ -1118,8 +1118,8 @@ export default function HomePage() {
                   <IconSpeaker />
                 </button>
               </div>
-            ) : null}
-          </section>
+            </section>
+          ) : null}
         </div>
       </main>
     );
