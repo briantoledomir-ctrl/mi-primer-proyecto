@@ -134,29 +134,6 @@ function remapCuesByWordProgress(slaveCues, masterCues) {
   });
 }
 
-function parallelMeaning(language, cueIndex, wordIndex, englishCues, spanishCues) {
-  const source = language === "en" ? englishCues : spanishCues;
-  const target = language === "en" ? spanishCues : englishCues;
-  const sourceCue = source[cueIndex];
-  if (!sourceCue || !target.length) return "";
-
-  const at = wordStartTime(sourceCue, wordIndex);
-  let targetIndex = activeCueIndex(target, at + 0.01);
-  if (targetIndex < 0) targetIndex = activeCueIndex(target, at);
-  if (targetIndex < 0) targetIndex = Math.min(cueIndex, target.length - 1);
-  const targetCue = target[targetIndex];
-  if (!targetCue) return "";
-
-  const sourceWords = splitWords(sourceCue.text);
-  const targetWords = splitWords(targetCue.text);
-  if (!targetWords.length) return "";
-  if (!sourceWords.length) return cleanWord(targetWords[0]) || targetWords[0];
-
-  const ratio = sourceWords.length === 1 ? 0 : wordIndex / (sourceWords.length - 1);
-  const targetWordAt = Math.min(targetWords.length - 1, Math.round(ratio * (targetWords.length - 1)));
-  return cleanWord(targetWords[targetWordAt]) || targetWords[targetWordAt];
-}
-
 function speakWord(word, lang) {
   if (typeof window === "undefined" || !window.speechSynthesis) return;
   window.speechSynthesis.cancel();
@@ -509,14 +486,6 @@ export default function HomePage() {
     setBubble({ word: cleaned, meaning: cached || "…" });
 
     if (cached) return;
-
-    // Prefer the Church's official parallel captions over a generic dictionary.
-    const fromCaptions = parallelMeaning(language, cueIndex, wordIndex, englishCues, spanishCues);
-    if (fromCaptions) {
-      setMeaningCache((current) => ({ ...current, [cacheKey]: fromCaptions }));
-      setBubble({ word: cleaned, meaning: fromCaptions });
-      return;
-    }
 
     const sourceCues = language === "en" ? englishCues : spanishCues;
     const context = sourceCues[cueIndex]?.text || cleaned;
