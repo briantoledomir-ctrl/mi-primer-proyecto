@@ -5,8 +5,8 @@ export default function manifest() {
     description: "Estudia los discursos de la Conferencia General y aprende inglés.",
     start_url: "/",
     display: "standalone",
-    background_color: "#F5F7FA",
-    theme_color: "#2864D9",
+    background_color: "#F4F6FA",
+    theme_color: "#2F6BFF",
     lang: "es",
     orientation: "portrait",
     icons: [

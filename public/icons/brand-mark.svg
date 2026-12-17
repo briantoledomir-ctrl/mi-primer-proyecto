@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <!-- Transparent podium mark for in-app header (no plate / shadow) -->
+  <g fill="#0B1B3F">
+    <!-- mic capsule -->
+    <ellipse cx="60" cy="18" rx="7.5" ry="10"/>
+    <!-- gooseneck -->
+    <path d="M60 28c0 0 1.2 4 1.5 7.5.4 4.2-1.2 7.5-1.5 9.5" stroke="#0B1B3F" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+    <!-- top deck -->
+    <rect x="28" y="44" width="64" height="9" rx="1.5"/>
+    <rect x="24" y="51" width="72" height="5" rx="1"/>
+    <!-- column -->
+    <rect x="46" y="56" width="28" height="30" rx="1"/>
+    <!-- panel lines -->
+    <rect x="51" y="59" width="1.6" height="24" fill="#0B1B3F" opacity=".28"/>
+    <rect x="59.2" y="59" width="1.6" height="24" fill="#0B1B3F" opacity=".28"/>
+    <rect x="67.4" y="59" width="1.6" height="24" fill="#0B1B3F" opacity=".28"/>
+    <!-- base steps -->
+    <rect x="38" y="86" width="44" height="6" rx="1"/>
+    <rect x="30" y="92" width="60" height="7" rx="1"/>
+    <rect x="22" y="99" width="76" height="8" rx="1.5"/>
+  </g>
+</svg>
