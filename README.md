@@ -9,4 +9,4 @@ npm install
 npm run dev
 ```
 
-Abre la página. Aparecen los discursos de la última conferencia general. Búscalos por título o por discursante y toca uno para abrirlo. También puedes pegar un enlace de YouTube o de la página de la Iglesia.
+Abre la página. Aparecen los discursos de la última conferencia en una cuadrícula de fotos. Búscalos por título o por discursante y toca uno para abrirlo. En el discurso, la pantalla se divide en video, inglés y español, con desplazamiento tipo teleprompter.
