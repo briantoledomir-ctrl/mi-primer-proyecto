@@ -5,10 +5,11 @@ export default function manifest() {
     description: "Estudia los discursos de la Conferencia General y aprende inglés.",
     start_url: "/",
     display: "standalone",
+    orientation: "any",
     background_color: "#F4F6FA",
-    theme_color: "#2F6BFF",
+    theme_color: "#F4F6FA",
     lang: "es",
-    orientation: "portrait",
+    id: "/",
     icons: [
       {
         src: "/icon-192.png",
