@@ -394,6 +394,50 @@ button {
   color: var(--navy);
 }
 
+.year-section {
+  border-bottom: 1px solid rgba(11, 27, 63, 0.1);
+}
+
+.year-section h2 {
+  margin: 0;
+}
+
+.year-section-toggle {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--navy);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.year-section-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.year-section-toggle svg {
+  color: var(--muted);
+  transition: transform var(--motion);
+}
+
+.year-section-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.year-section .talk-list {
+  margin: 4px 0 20px;
+}
+
 .year-block + .year-block {
   margin-top: 8px;
 }

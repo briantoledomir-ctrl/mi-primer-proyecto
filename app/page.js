@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SPEAKER_GROUPS } from "../lib/leaders.js";
 import { SOURCES } from "../lib/source-list.js";
+import { GROUP_SIZE, fingerprint, loadTranslations, lookupWord, saveTranslations, translateLines } from "../lib/translate-client.js";
 import { TOPICS } from "../lib/recommended.js";
 import {
   addVocabWord,
@@ -930,6 +931,7 @@ export default function HomePage() {
   const [sourceId, setSourceId] = useState("");
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [sourceTalks, setSourceTalks] = useState({});
+  const [openYears, setOpenYears] = useState({});
   const [featured, setFeatured] = useState(null);
   const [topic, setTopic] = useState(TOPICS[0].name);
   const [catalog, setCatalog] = useState({});
@@ -955,8 +957,6 @@ export default function HomePage() {
   const heartBurstTimer = useRef(0);
   const savedWordTimer = useRef(0);
   const peekTimer = useRef(0);
-  const translatingRef = useRef(new Set());
-  const translateCooldownRef = useRef(0);
 
   const searching = fold(query.trim()).length >= 3;
   const needsCatalog = searching || view === "speaker";
@@ -1044,6 +1044,14 @@ export default function HomePage() {
 
   // Una búsqueda en todos los años puede dar cientos de resultados.
   const shownTalks = visibleTalks.slice(0, 200);
+
+  // Las fuentes se muestran por años, con el más reciente abierto.
+  const sourceYears = useMemo(() => {
+    if (view !== "source") return [];
+    const years = new Map();
+    for (const item of visibleTalks) years.set(item.year, [...(years.get(item.year) || []), item]);
+    return [...years].map(([year, talks]) => ({ year, talks }));
+  }, [view, visibleTalks]);
 
   const vocabGroups = useMemo(() => {
     const groups = vocabTalksNewestFirst(studio);
@@ -1190,128 +1198,58 @@ export default function HomePage() {
     };
   }, [talk]);
 
-  const translationsRef = useRef(translations);
   const browseRef = useRef({ active: false, source: "", time: 0, until: 0, speed: 0 });
 
   useEffect(() => {
     playbackTimeRef.current = time;
   }, [time]);
 
-  useEffect(() => {
-    translationsRef.current = translations;
-  }, [translations]);
-
-  useEffect(() => {
-    translatingRef.current = new Set();
-    translateCooldownRef.current = 0;
-  }, [talk?.title, useGoogleSpanish]);
-
+  // Traduce de a grupos, empezando por lo que se está diciendo.
   useEffect(() => {
     if (!useGoogleSpanish || !talk) return undefined;
     const source = talk.englishCues?.length ? talk.englishCues : talk.cues || [];
     if (!source.length) return undefined;
 
+    const id = fingerprint(source.map((cue) => cue.text));
+    const done = { ...loadTranslations(id) };
+    setTranslations({ ...done });
+
     let cancelled = false;
     let timer = 0;
-    let inFlight = false;
-    // Primero en grupos de 15 líneas. Si fallan dos seguidos, de dos en dos.
-    let groupSize = 15;
-    let groupFailures = 0;
+    let failures = 0;
 
-    const translateOne = async ({ cue, index }) => {
-      try {
-        const response = await fetch("/api/translate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: cue.text, mode: "sentence", langpair: "en|es" }),
-        });
-        if (response.status === 429) {
-          translateCooldownRef.current = Date.now() + 3000;
-          return { index, spanish: "" };
-        }
-        const data = await response.json();
-        return { index, spanish: data.spanish || data.meaning || "" };
-      } catch {
-        return { index, spanish: "" };
-      }
-    };
-
-    const translateGroup = async (rows) => {
-      try {
-        const response = await fetch("/api/translate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "lines", lines: rows.map(({ cue }) => cue.text) }),
-        });
-        if (response.status === 429) {
-          translateCooldownRef.current = Date.now() + 3000;
-          return [];
-        }
-        const data = await response.json();
-        if (data.lines?.length !== rows.length) throw new Error("Grupo incompleto.");
-        groupFailures = 0;
-        return rows.map(({ index }, at) => ({ index, spanish: data.lines[at] }));
-      } catch {
-        groupFailures += 1;
-        if (groupFailures > 1) groupSize = 2;
-        else translateCooldownRef.current = Date.now() + 1500;
-        return [];
-      }
-    };
-
-    const fillSpanish = () => {
-      if (cancelled || inFlight) return;
-      if (Date.now() < translateCooldownRef.current) {
-        timer = window.setTimeout(fillSpanish, Math.max(500, translateCooldownRef.current - Date.now()));
-        return;
-      }
-
-      const current = translationsRef.current;
+    const fillSpanish = async () => {
       const focus = Math.max(
         0,
         activeCueIndex(source, browseRef.current.active ? browseRef.current.time : playbackTimeRef.current),
       );
       const pending = source
-        .map((cue, index) => ({ cue, index }))
-        .filter(({ index }) => !current[index] && !translatingRef.current.has(index))
-        .sort((a, b) => Math.abs(a.index - focus) - Math.abs(b.index - focus))
-        .slice(0, groupSize)
-        .sort((a, b) => a.index - b.index);
+        .map((cue, index) => index)
+        .filter((index) => !done[index])
+        // Lo que viene va antes que lo que ya pasó.
+        .sort((a, b) => (a < focus) - (b < focus) || Math.abs(a - focus) - Math.abs(b - focus))
+        .slice(0, GROUP_SIZE);
       if (!pending.length) return;
 
-      inFlight = true;
-      for (const row of pending) translatingRef.current.add(row.index);
-
-      const work = groupSize > 2 ? translateGroup(pending) : Promise.all(pending.map(translateOne));
-      work.then((rows) => {
-        for (const row of pending) translatingRef.current.delete(row.index);
-        inFlight = false;
-        if (cancelled) return;
-        setTranslations((prev) => {
-          const next = { ...prev };
-          let added = false;
-          for (const row of rows) {
-            if (row.spanish) {
-              next[row.index] = row.spanish;
-              added = true;
-            }
-          }
-          return added ? next : prev;
+      const lines = await translateLines(pending.map((index) => source[index].text));
+      if (cancelled) return;
+      if (lines) {
+        failures = 0;
+        pending.forEach((index, at) => {
+          done[index] = lines[at];
         });
-        const delay = translateCooldownRef.current > Date.now() ? 3200 : groupSize > 2 ? 250 : 900;
-        timer = window.setTimeout(fillSpanish, delay);
-      });
+        setTranslations({ ...done });
+        saveTranslations(id, done);
+      } else {
+        failures += 1;
+      }
+      timer = window.setTimeout(fillSpanish, lines ? 500 : Math.min(30000, 2000 * 2 ** (failures - 1)));
     };
 
-    timer = window.setTimeout(fillSpanish, 250);
-    const nudge = window.setInterval(() => {
-      if (!cancelled) fillSpanish();
-    }, 4000);
-
+    timer = window.setTimeout(fillSpanish, 100);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
-      window.clearInterval(nudge);
     };
   }, [talk, useGoogleSpanish]);
 
@@ -1346,6 +1284,12 @@ export default function HomePage() {
   async function resolveMeaning(cleaned, language) {
     const cacheKey = `lookup:${language}:${fold(cleaned)}`;
     if (meaningCache[cacheKey]) return meaningCache[cacheKey];
+
+    const direct = await lookupWord(cleaned, language, language === "es" ? "en" : "es");
+    if (direct) {
+      setMeaningCache((current) => ({ ...current, [cacheKey]: direct }));
+      return direct;
+    }
 
     const response = await fetch("/api/translate", {
       method: "POST",
@@ -1383,29 +1327,9 @@ export default function HomePage() {
     let es = language === "es" ? cleaned : gloss;
 
     if (language === "en") {
-      try {
-        const response = await fetch("/api/translate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: phraseEn, mode: "sentence", langpair: "en|es" }),
-        });
-        const data = await response.json();
-        phraseEs = data.spanish || data.meaning || phraseEs;
-      } catch {
-        phraseEs = gloss;
-      }
+      phraseEs = (await translateLines([phraseEn]))?.[0] || gloss;
     } else {
-      try {
-        const response = await fetch("/api/translate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: phraseEs, mode: "sentence", langpair: "es|en" }),
-        });
-        const data = await response.json();
-        phraseEn = data.english || data.meaning || phraseEn;
-      } catch {
-        phraseEn = gloss;
-      }
+      phraseEn = (await translateLines([phraseEs], "es", "en"))?.[0] || gloss;
     }
 
     const meta = talkMeta || {};
@@ -2223,12 +2147,41 @@ export default function HomePage() {
             </p>
           ) : null}
 
-          <div className="talk-list">
-            {shownTalks.map((item) =>
-              renderCard(item, view !== "conference" || searching ? item.conferenceLabel : ""),
-            )}
-          </div>
-          {visibleTalks.length > shownTalks.length ? (
+          {view === "source" ? (
+            sourceYears.map(({ year, talks }, index) => {
+              const open = Boolean(query.trim()) || (openYears[`${sourceId}-${year}`] ?? index === 0);
+              return (
+                <section className="year-section" key={year}>
+                  <h2>
+                    <button
+                      type="button"
+                      className="year-section-toggle"
+                      aria-expanded={open}
+                      onClick={() => setOpenYears((current) => ({ ...current, [`${sourceId}-${year}`]: !open }))}
+                    >
+                      <span>{year}</span>
+                      <span className="year-section-count">
+                        {talks.length === 1 ? "1 discurso" : `${talks.length} discursos`}
+                      </span>
+                      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true">
+                        <path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                  </h2>
+                  {open ? (
+                    <div className="talk-list">{talks.map((item) => renderCard(item, item.conferenceLabel))}</div>
+                  ) : null}
+                </section>
+              );
+            })
+          ) : (
+            <div className="talk-list">
+              {shownTalks.map((item) =>
+                renderCard(item, view !== "conference" || searching ? item.conferenceLabel : ""),
+              )}
+            </div>
+          )}
+          {view !== "source" && visibleTalks.length > shownTalks.length ? (
             <p className="hint">
               Se muestran {shownTalks.length} de {visibleTalks.length}. Escribe algo más para acortar la lista.
             </p>
