@@ -1,0 +1,67 @@
+# Temporal: saca los tiempos de voz que faltan. Se borra al terminar.
+name: Sincronizar con la voz
+on:
+  push:
+    branches: [sincronizar-temporal]
+    paths: [cola.json]
+permissions:
+  contents: read
+jobs:
+  voz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Herramientas
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q sherpa-onnx==2.0.4 numpy
+          curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-ctc-en-conformer-small.tar.bz2 | tar xj
+      - name: Textos
+        run: node preparar.mjs ${{ matrix.parte }} 20 trabajos
+      - name: Voz
+        run: |
+          for i in 0 1 2 3; do
+            python scripts/sincronizar/voz.py trabajos sherpa-onnx-nemo-ctc-en-conformer-small sin-usar $i 4 &
+          done
+          wait
+      - name: Solo los tiempos
+        if: always()
+        run: mkdir -p tiempos && cp trabajos/*.tiempos tiempos/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tiempos-${{ matrix.parte }}
+          path: tiempos
+          retention-days: 1
+  reunir:
+    needs: voz
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: resultados
+          merge-multiple: true
+      - name: Guardar en la rama temporal
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f resultados
+          git commit -qm "Tiempos de voz [skip ci]"
+          git push
