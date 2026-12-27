@@ -81,11 +81,12 @@ def align(lines, heard, duration):
         gap = j - i - 1
         if gap <= 0:
             continue
-        longest = max(longest, tj - ti)
+        # Una introducción o un final sin texto no cuenta como falla.
         if i < 0:
             ti = max(0.0, tj - gap * 0.4)
         if j == len(words):
             tj = min(duration, ti + (gap + 1) * 0.4)
+        longest = max(longest, tj - ti)
         if gap >= 8 and gap / max(tj - ti, 0.01) > 6:
             for k in range(i + 1, j):
                 spoken[k], times[k] = False, ti
