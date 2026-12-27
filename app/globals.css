@@ -858,6 +858,9 @@ button {
 }
 
 .teleprompter {
+  /* Aire a los lados para que el halo no se corte. */
+  margin: 0 -14px;
+  padding: 0 14px;
   touch-action: none;
   flex: 1 1 auto;
   min-height: 0;
@@ -872,40 +875,31 @@ button {
   will-change: transform;
 }
 
-/* La frase que se dice crece y las demás se apartan. Solo cambia la escala, así
-   que ninguna línea se reacomoda. */
 .cue {
-  --lit: #2864d9;
-  --glow-color: rgba(40, 100, 217, 0.34);
+  --lit: #1f5fe0;
+  --halo: #4a8cff;
+  position: relative;
+  isolation: isolate;
   margin: 0;
   padding: 8px 0;
   line-height: 1.55;
   font-size: 20px;
   font-family: var(--font-serif);
   color: var(--navy);
-  opacity: 0.5;
-  transform: scale(0.94);
-  transform-origin: left center;
-  transition:
-    transform 0.6s var(--ease-out),
-    opacity 0.6s var(--ease-out);
+  opacity: 0.46;
+  transition: opacity 0.6s var(--ease-out);
 }
 
 .cue.is-past {
-  opacity: 0.74;
+  opacity: 0.66;
 }
 
 .cue.is-active {
   opacity: 1;
-  transform: none;
 }
 
 .is-browsing .cue {
   opacity: 0.9;
-}
-
-.lang-es .cue {
-  color: #3e4c66;
 }
 
 .cue button.word {
@@ -915,7 +909,6 @@ button {
   font: inherit;
   /* El peso no cambia, para que la línea no se mueva. */
   font-weight: 750;
-  border-radius: 7px;
   padding: 1px 3px;
   margin: 0;
   cursor: pointer;
@@ -923,56 +916,33 @@ button {
   display: inline-block;
   line-height: inherit;
   vertical-align: baseline;
-  transform-origin: center 70%;
-  transition:
-    transform 0.5s var(--ease-out),
-    color 0.7s ease-out,
-    opacity 0.35s ease-out,
-    text-shadow 0.7s ease-out;
-}
-
-/* Lo que falta de la frase espera en tenue y se enciende al decirse. */
-.cue.is-active button.word:not(.is-said):not(.is-now):not(.tapped) {
-  opacity: 0.56;
-}
-
-.cue button.word.is-now {
-  z-index: 1;
-  color: var(--lit);
-  transform: translateY(-0.06em) scale(1.14);
-  text-shadow: 0 0 0.7em var(--glow-color);
-  transition:
-    transform 0.26s cubic-bezier(0.2, 1.9, 0.4, 1),
-    color 0.08s linear,
-    text-shadow 0.12s linear;
-}
-
-/* Trazo de luz que corre bajo la palabra mientras se dice. */
-.cue button.word.is-now::before {
-  content: "";
-  position: absolute;
-  left: 2px;
-  right: 2px;
-  bottom: 0.14em;
-  height: 0.13em;
-  border-radius: 1em;
-  background: linear-gradient(to right, transparent, var(--lit) 55%, var(--lit));
-  box-shadow: 0 0 0.6em var(--glow-color);
-  transform-origin: left;
-  animation: wordSweep var(--word-time, 0.3s) cubic-bezier(0.3, 0.7, 0.4, 1) both;
-  pointer-events: none;
-}
-
-@keyframes wordSweep {
-  from {
-    transform: scaleX(0);
-  }
 }
 
 .cue button.word.tapped {
-  color: #2864d9;
-  background: rgba(40, 100, 217, 0.12);
-  text-decoration: none;
+  color: var(--lit);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+/* Halo azul detrás de la palabra que se dice: entra suave y se va más despacio,
+   así que deja un rastro leve en las palabras recién dichas. */
+.cue button.word::before {
+  content: "";
+  position: absolute;
+  inset: 0.16em -0.3em 0.1em;
+  z-index: -1;
+  border-radius: 999px;
+  background: var(--halo);
+  filter: blur(0.3em);
+  opacity: 0;
+  transition: opacity 1.1s cubic-bezier(0.3, 0, 0.3, 1);
+  pointer-events: none;
+}
+
+.cue.is-active button.word.is-now::before {
+  opacity: 1;
+  transition: opacity 0.26s ease-out;
 }
 
 .cue button.word.saved-burst::after {
@@ -1800,20 +1770,14 @@ button:focus-visible {
 }
 
 .is-cinema .cue {
-  --lit: #a9c6ff;
-  --glow-color: rgba(92, 146, 255, 0.95);
+  --lit: #7fb0ff;
+  --halo: #1f62ff;
   color: #fff;
   font-size: clamp(25px, 2.15vw, 44px);
 }
 
 .is-cinema .lang-es .cue {
   color: #dbe4f5;
-}
-
-.is-cinema .cue button.word.tapped {
-  color: #fff;
-  background: #2864d9;
-  box-shadow: 0 0 22px rgba(47, 107, 255, 0.55);
 }
 
 .is-cinema .vocab-peek {
@@ -1946,7 +1910,7 @@ button:focus-visible {
   }
 
   .is-cinema .lang-block {
-    padding: 0 6px;
+    padding: 0 14px;
   }
 
   .is-cinema .cue {
@@ -1956,7 +1920,7 @@ button:focus-visible {
   }
 
   .is-cinema .teleprompter-track {
-    padding: 14px 10px 60px;
+    padding: 14px 2px 60px;
   }
 
   .is-cinema .stage-header {
@@ -1988,5 +1952,4 @@ button:focus-visible {
 
   .is-cinema .vocab-peek-bar {
     margin-bottom: 0;
-  }
-}
+  }}
