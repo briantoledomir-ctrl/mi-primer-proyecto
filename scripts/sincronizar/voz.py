@@ -86,6 +86,9 @@ def align(lines, heard, duration):
             ti = max(0.0, tj - gap * 0.4)
         if j == len(words):
             tj = min(duration, ti + (gap + 1) * 0.4)
+        # Pocas palabras en un hueco largo: hubo un video, música o silencio.
+        if tj - ti > 12 and gap / (tj - ti) < 1:
+            tj = ti + gap * 0.45
         longest = max(longest, tj - ti)
         if gap >= 8 and gap / max(tj - ti, 0.01) > 6:
             for k in range(i + 1, j):

@@ -1699,6 +1699,8 @@ export default function HomePage() {
                 ref={videoRef}
                 src={talk.video.src}
                 poster={cover || undefined}
+                // Con solo audio, la fotografía queda a la vista todo el tiempo.
+                style={talk.video.audioOnly && cover ? { backgroundImage: `url(${cover})` } : undefined}
                 controls={videoStarted && !cinema}
                 playsInline
                 preload="metadata"
@@ -1773,7 +1775,15 @@ export default function HomePage() {
         <div className="stage-sheet">
           {talk.approximateTiming && talk.video ? (
             <p className="stage-note">
-              Este video no trae subtítulos oficiales, así que el texto avanza con tiempos aproximados.
+              Este discurso no trae subtítulos oficiales, así que el texto avanza con tiempos aproximados.
+            </p>
+          ) : null}
+          {talk.sourceUrl ? (
+            <p className="stage-note">
+              Audio y texto de{" "}
+              <a href={talk.sourceUrl} target="_blank" rel="noreferrer">
+                {talk.sourceLabel}
+              </a>
             </p>
           ) : null}
           <section className="lang-block lang-en" aria-label="Inglés">
