@@ -183,8 +183,9 @@ function formatClock(seconds) {
   return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
 }
 
-// En computador (y tablet acostada) el video ocupa toda la pantalla.
-const CINEMA_QUERY = "(min-width: 1024px) and (min-height: 521px) and (orientation: landscape)";
+// En computador, y en tablet o teléfono acostados, el video ocupa toda la pantalla.
+const CINEMA_QUERY = "(orientation: landscape) and (min-width: 560px)";
+const LARGE_QUERY = "(orientation: landscape) and (min-width: 1024px)";
 
 function useCinema() {
   const [matches, setMatches] = useState(false);
@@ -269,6 +270,8 @@ function CinemaControls({ videoRef, time, duration, playing }) {
       >
         <IconSpeaker />
       </button>
+      {/* Safari en iPhone no permite poner una página en pantalla completa. */}
+      {typeof document !== "undefined" && document.fullscreenEnabled ? (
       <button
         type="button"
         aria-label="Pantalla completa"
@@ -279,6 +282,7 @@ function CinemaControls({ videoRef, time, duration, playing }) {
       >
         <IconFullscreen />
       </button>
+      ) : null}
     </div>
   );
 }
@@ -558,6 +562,7 @@ function Teleprompter({ cues, time, playing, browseRef, language, emptyText, onW
   const offsetRef = useRef(0);
   const rafRef = useRef(0);
   const lineHeightRef = useRef(0);
+  const snapRef = useRef(false);
   const timeRef = useRef(time);
   const cuesRef = useRef(cues);
   const cueHoldRef = useRef(-1);
@@ -720,7 +725,10 @@ function Teleprompter({ cues, time, playing, browseRef, language, emptyText, onW
         const spokenAt = currentNode.offsetTop + currentNode.offsetHeight * Math.min(1, progress - index);
         const delta = clampOffset(spokenAt - anchor()) - offsetRef.current;
         // Soft follow; resist tiny backward jitter while playing.
-        if (browse.active) {
+        if (snapRef.current) {
+          offsetRef.current += delta;
+          snapRef.current = false;
+        } else if (browse.active) {
           offsetRef.current += delta * 0.2;
         } else if (delta >= 0) {
           offsetRef.current += delta * 0.055;
@@ -735,14 +743,16 @@ function Teleprompter({ cues, time, playing, browseRef, language, emptyText, onW
       rafRef.current = requestAnimationFrame(tick);
     };
 
-    // El tamaño de la letra cambia con la pantalla.
-    const remeasure = () => {
+    // Al girar el teléfono o cambiar la ventana se vuelve a medir la letra y el
+    // texto salta a donde va la voz.
+    const observer = new ResizeObserver(() => {
       lineHeightRef.current = 0;
-    };
-    window.addEventListener("resize", remeasure);
+      snapRef.current = true;
+    });
+    if (surface) observer.observe(surface);
     rafRef.current = requestAnimationFrame(tick);
     return () => {
-      window.removeEventListener("resize", remeasure);
+      observer.disconnect();
       surface?.removeEventListener("wheel", onWheel);
       surface?.removeEventListener("touchstart", onTouchStart);
       surface?.removeEventListener("touchmove", onTouchMove);
@@ -1590,7 +1600,7 @@ export default function HomePage() {
       if (!response.ok) throw new Error(data.error || "No se pudo cargar el discurso.");
       setUrl(value);
       // La calidad se elige una sola vez, para no reiniciar el video si cambia la ventana.
-      if (data.video?.srcHigh && window.matchMedia(CINEMA_QUERY).matches) data.video.src = data.video.srcHigh;
+      if (data.video?.srcHigh && window.matchMedia(LARGE_QUERY).matches) data.video.src = data.video.srcHigh;
       setPlaying(false);
       setVideoDuration(data.duration || 0);
       setTalk(data);

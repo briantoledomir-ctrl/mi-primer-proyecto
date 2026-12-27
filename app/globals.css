@@ -868,7 +868,7 @@ button {
 }
 
 .teleprompter-track {
-  padding: 1.6rem 6px 4.6rem;
+  padding: 1.6rem 10px 4.6rem;
   will-change: transform;
 }
 
@@ -1594,34 +1594,6 @@ button:focus-visible {
 
 }
 
-/* —— Teléfono acostado —— */
-@media (max-height: 520px) and (min-width: 560px) and (max-width: 1023px) {
-  .app-stage {
-    max-width: none;
-    display: grid;
-    grid-template-columns: 42% minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .stage-header {
-    grid-column: 1 / -1;
-    padding: 4px 12px;
-  }
-
-  .stage-video {
-    width: calc(100% - 24px);
-    max-height: none;
-    margin: 0 12px;
-    align-self: start;
-  }
-
-  .stage-sheet {
-    height: 100%;
-    min-height: 0;
-    gap: 6px;
-  }
-}
-
 /* —— Computador —— */
 @media (min-width: 1024px) {
   .app-home {
@@ -1961,4 +1933,60 @@ button:focus-visible {
   border: 0;
   border-radius: 50%;
   background: #fff;
+}
+
+/* —— Teléfono acostado —— poca altura, y la muesca puede quedar a cualquier lado. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .is-cinema .stage-sheet {
+    top: max(8px, var(--safe-top));
+    right: max(14px, var(--safe-right));
+    bottom: max(8px, var(--safe-bottom));
+    width: 44vw;
+    gap: 4px;
+  }
+
+  .is-cinema .lang-block {
+    padding: 0 6px;
+  }
+
+  .is-cinema .cue {
+    padding: 4px 0;
+    font-size: clamp(16px, 4.8vh, 21px);
+    line-height: 1.42;
+  }
+
+  .is-cinema .teleprompter-track {
+    padding: 14px 10px 60px;
+  }
+
+  .is-cinema .stage-header {
+    padding: max(8px, var(--safe-top)) 8px 8px max(10px, var(--safe-left));
+  }
+
+  .is-cinema .video-play-btn {
+    width: 64px;
+    height: 64px;
+  }
+
+  .is-cinema .cinema-controls {
+    left: max(12px, var(--safe-left));
+    bottom: max(8px, var(--safe-bottom));
+    width: calc(50vw - max(12px, var(--safe-left)));
+    gap: 6px;
+  }
+
+  .is-cinema .stage-note {
+    margin: 0;
+    font-size: 11px;
+  }
+
+  .is-cinema .vocab-peek {
+    margin: 0;
+    padding: 6px 12px;
+    border-radius: 14px;
+  }
+
+  .is-cinema .vocab-peek-bar {
+    margin-bottom: 0;
+  }
 }
