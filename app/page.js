@@ -319,6 +319,8 @@ function activeCueIndex(cues, time) {
   let found = -1;
   for (let i = 0; i < cues.length; i += 1) {
     if (time + 0.05 >= cues[i].start) found = i;
+    // En una pausa se queda en lo último que se dijo.
+    else if (found >= 0) return found;
     if (time < cues[i].end) return i;
   }
   return found;
