@@ -2,6 +2,7 @@ import { allowRequest, requestKey } from "../../../lib/limit.js";
 import { lookupWordMeanings, translateSentence, translateText } from "../../../lib/talk.js";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(request) {
   let body;

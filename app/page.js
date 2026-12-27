@@ -1,8 +1,13 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { LEADERS } from "../lib/leaders.js";
+import { TOPICS } from "../lib/recommended.js";
 import {
   addVocabWord,
+  exportStudioState,
+  heartKey,
+  importStudioState,
   loadStudioState,
   rememberDuration,
   toggleHeart,
@@ -11,8 +16,32 @@ import {
 
 const ICON_STROKE = "1.5";
 
-function IconTemple() {
-  return <img className="brand-mark" src="/icons/brand-mark.png" alt="" width={28} height={28} />;
+function IconPeople() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="9" cy="8.5" r="3.5" stroke="currentColor" strokeWidth={ICON_STROKE} />
+      <path
+        d="M2.8 19.5c.5-3.4 3-5.3 6.2-5.3s5.7 1.9 6.2 5.3M15.5 5.4a3.3 3.3 0 0 1 0 6.2M17.5 14.6c2 .7 3.3 2.4 3.7 4.9"
+        stroke="currentColor"
+        strokeWidth={ICON_STROKE}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function IconDownload() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19.5h14"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 function IconCalendar() {
@@ -576,6 +605,81 @@ function phraseAround(words, wordIndex, maxWords = 4) {
     .join(" ");
 }
 
+const EMPTY_STUDIO = { hearts: {}, vocab: {}, durations: {} };
+const SPEAKERS = Object.keys(LEADERS).sort((a, b) => a.split(" ").at(-1).localeCompare(b.split(" ").at(-1), "es"));
+
+function SpeakerPhoto({ photo, speaker }) {
+  const [broken, setBroken] = useState(false);
+  if (!photo || broken) {
+    const initials = String(speaker || "?")
+      .split(/\s+/)
+      .filter((part) => !part.endsWith("."))
+      .map((part) => part[0])
+      .join("")
+      .slice(0, 2);
+    return <div className="talk-row-fallback">{initials}</div>;
+  }
+  return (
+    <img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+  );
+}
+
+function InstallButton() {
+  const [prompt, setPrompt] = useState(null);
+  const [installed, setInstalled] = useState(true);
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  useEffect(() => {
+    setInstalled(window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true);
+    const onPrompt = (event) => {
+      event.preventDefault();
+      setPrompt(event);
+    };
+    const onInstalled = () => setInstalled(true);
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  if (installed) return null;
+  return (
+    <div className="install">
+      <button
+        className="install-btn"
+        type="button"
+        aria-expanded={helpOpen}
+        onClick={() => {
+          if (!prompt) {
+            setHelpOpen((value) => !value);
+            return;
+          }
+          prompt.prompt();
+          setPrompt(null);
+        }}
+      >
+        <IconDownload />
+        Instalar la app
+      </button>
+      {helpOpen ? (
+        <ul className="install-help">
+          <li>
+            <strong>iPhone o iPad:</strong> en Safari toca Compartir y luego “Agregar a inicio”.
+          </li>
+          <li>
+            <strong>Mac:</strong> en Safari abre Archivo y elige “Agregar al Dock”.
+          </li>
+          <li>
+            <strong>Android o Windows:</strong> en Chrome abre el menú y elige “Instalar”.
+          </li>
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 export default function HomePage() {
   const [url, setUrl] = useState("");
   const [talk, setTalk] = useState(null);
@@ -592,7 +696,14 @@ export default function HomePage() {
   const [vocabOpen, setVocabOpen] = useState(false);
   const [vocabFocusTalk, setVocabFocusTalk] = useState("");
   const [query, setQuery] = useState("");
-  const [studio, setStudio] = useState({ hearts: {}, vocab: {}, durations: {} });
+  const [studio, setStudio] = useState(EMPTY_STUDIO);
+  // Vista de la portada: "conference", "speakers", "speaker" o "favorites".
+  const [view, setView] = useState("conference");
+  const [speakerName, setSpeakerName] = useState("");
+  const [topic, setTopic] = useState(TOPICS[0].name);
+  const [catalog, setCatalog] = useState({});
+  const [backupNote, setBackupNote] = useState("");
+  const catalogWanted = useRef(new Set());
   const [selectedKey, setSelectedKey] = useState("");
   const [savedWordKey, setSavedWordKey] = useState("");
   const [peekWord, setPeekWord] = useState(null);
@@ -612,23 +723,86 @@ export default function HomePage() {
   const translatingRef = useRef(new Set());
   const translateCooldownRef = useRef(0);
 
+  const searching = fold(query.trim()).length >= 3;
+  const needsCatalog = searching || view === "speaker";
+  const decades = useMemo(
+    () => [...new Set((sessionList?.years || []).map((item) => `${item.year.slice(0, 3)}0`))],
+    [sessionList],
+  );
+  const pendingDecades = decades.filter((decade) => !catalog[decade]);
+  const failedDecades = decades.filter((decade) => catalog[decade]?.error);
+
+  // El catálogo completo se pide por décadas y solo cuando hace falta.
+  useEffect(() => {
+    if (!needsCatalog) return;
+    for (const decade of decades) {
+      if (catalogWanted.current.has(decade)) continue;
+      catalogWanted.current.add(decade);
+      fetch(`/api/conference?decade=${decade}`)
+        .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+        .then(({ ok, data }) => ({ talks: ok ? data.talks : [], error: !ok || data.failed > 0 }))
+        .catch(() => ({ talks: [], error: true }))
+        .then((entry) => setCatalog((current) => ({ ...current, [decade]: entry })));
+    }
+  }, [needsCatalog, decades, catalog]);
+
+  function retryCatalog() {
+    for (const decade of failedDecades) catalogWanted.current.delete(decade);
+    setCatalog((current) => Object.fromEntries(Object.entries(current).filter(([, entry]) => !entry.error)));
+  }
+
+  const allTalks = useMemo(
+    () => decades.flatMap((decade) => catalog[decade]?.talks || []),
+    [decades, catalog],
+  );
+
   const visibleTalks = useMemo(() => {
-    const talks = conference?.talks || [];
     const q = fold(query.trim());
-    if (!q) return talks;
-    return talks.filter((item) => {
-      const hay = fold(`${item.speaker || ""} ${item.title || ""} ${item.calling || ""}`);
-      return hay.includes(q);
-    });
-  }, [conference, query]);
+    let talks = conference?.talks || [];
+    if (view === "favorites") {
+      talks = Object.values(studio.hearts).sort((a, b) => (b.at || 0) - (a.at || 0));
+    } else if (view === "speaker") {
+      talks = allTalks.filter((item) => item.speaker === speakerName);
+    } else if (searching) {
+      const loaded = new Set(allTalks.map((item) => item.id));
+      talks = [...talks.filter((item) => !loaded.has(item.id)), ...allTalks];
+    }
+    if (q) {
+      const words = q.split(/\s+/);
+      talks = talks.filter((item) => {
+        const hay = fold(
+          `${item.speaker || ""} ${item.title || ""} ${item.titleEnglish || ""} ${item.calling || ""} ${item.conferenceLabel || ""}`,
+        );
+        return words.every((word) => hay.includes(word));
+      });
+    }
+    if (view === "conference" && !searching) return talks;
+    if (view === "favorites") return talks;
+    return [...talks].sort((a, b) => `${b.year}${b.month}`.localeCompare(`${a.year}${a.month}`));
+  }, [conference, query, view, studio.hearts, allTalks, speakerName, searching]);
+
+  // Una búsqueda en todos los años puede dar cientos de resultados.
+  const shownTalks = visibleTalks.slice(0, 200);
 
   const vocabGroups = useMemo(() => {
     const groups = vocabTalksNewestFirst(studio);
     if (!vocabFocusTalk) return groups;
-    return groups.filter((group) => (group.talkSlug || group.talkUrl) === vocabFocusTalk);
+    return groups.filter((group) => group.talkUrl === vocabFocusTalk);
   }, [studio, vocabFocusTalk]);
 
   const conferenceHeading = conference?.label || "Conferencia General";
+  const heading = {
+    conference: searching ? "Resultados" : conferenceHeading,
+    speakers: "Discursantes",
+    speaker: speakerName,
+    favorites: "Favoritos",
+  }[view];
+  const eyebrow = {
+    conference: searching ? "Todos los años" : "Conferencia General",
+    speakers: "Primera Presidencia y los Doce",
+    speaker: "Todos sus discursos",
+    favorites: "Guardados en este dispositivo",
+  }[view];
 
   const englishCues = useMemo(() => {
     if (!talk) return [];
@@ -662,6 +836,10 @@ export default function HomePage() {
   const useGoogleSpanish = Boolean(talk && talk.spokenLanguage !== "es");
 
   useEffect(() => {
+    if (process.env.NODE_ENV === "production") navigator.serviceWorker?.register("/sw.js").catch(() => {});
+  }, []);
+
+  useEffect(() => {
     setStudio(loadStudioState());
     return () => {
       window.clearTimeout(heartBurstTimer.current);
@@ -678,11 +856,11 @@ export default function HomePage() {
     ])
       .then(([conferenceResult, listResult]) => {
         if (cancelled) return;
+        if (listResult.ok) setSessionList(listResult.data);
         if (!conferenceResult.ok) {
           throw new Error(conferenceResult.data.error || "No se pudieron cargar los discursos.");
         }
         setConference(conferenceResult.data);
-        if (listResult.ok) setSessionList(listResult.data);
       })
       .catch((loadError) => {
         if (!cancelled) setConferenceError(loadError.message || "No se pudieron cargar los discursos.");
@@ -931,17 +1109,26 @@ export default function HomePage() {
     const meta = talkMeta || {};
     setStudio((current) =>
       addVocabWord(current, {
-        talkSlug: meta.slug || talk?.title || "talk",
+        talkSlug: meta.id || meta.slug || talk?.title || "talk",
+        talkOldSlug: meta.slug,
         talkTitle: meta.title || talk?.title || "Discurso",
         talkSpeaker: meta.speaker || talk?.speaker || "",
         talkUrl: meta.url || url,
-        conferenceLabel: conference?.label || conferenceHeading || "",
+        conferenceLabel: meta.conferenceLabel || "",
         en,
         es,
         phraseEn,
         phraseEs,
       }),
     );
+  }
+
+  function resumeVideo() {
+    window.clearTimeout(peekTimer.current);
+    setPeekWord(null);
+    setSelectedKey("");
+    if (videoRef.current) videoRef.current.play().catch(() => {});
+    else playerRef.current?.playVideo?.();
   }
 
   function flashSavedWord(key) {
@@ -1030,6 +1217,8 @@ export default function HomePage() {
 
   async function selectConference(year, month) {
     setSessionsOpen(false);
+    setView("conference");
+    setQuery("");
     setLoading(true);
     setConferenceError("");
     try {
@@ -1037,6 +1226,7 @@ export default function HomePage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "No se pudo cargar esa sesión.");
       setConference(data);
+      window.scrollTo({ top: document.getElementById("discursos")?.offsetTop || 0 });
     } catch (loadError) {
       setConferenceError(loadError.message || "No se pudo cargar esa sesión.");
     } finally {
@@ -1054,28 +1244,27 @@ export default function HomePage() {
 
   function handleTalkRowTap(item) {
     const now = Date.now();
-    const doubleTap = cardTapRef.current.slug === item.slug && now - cardTapRef.current.at < 340;
+    const doubleTap = cardTapRef.current.slug === item.url && now - cardTapRef.current.at < 340;
     if (doubleTap) {
       window.clearTimeout(cardTapRef.current.timer);
       cardTapRef.current = { slug: "", at: 0, timer: 0 };
       return;
     }
-    cardTapRef.current = { slug: item.slug, at: now, timer: 0 };
+    cardTapRef.current = { slug: item.url, at: now, timer: 0 };
     openTalkSoon(item);
   }
 
   function handleTalkPhotoTap(event, item) {
     event.stopPropagation();
     const now = Date.now();
-    const key = `photo:${item.slug}`;
+    const key = `photo:${item.url}`;
     const doubleTap = cardTapRef.current.slug === key && now - cardTapRef.current.at < 340;
     if (doubleTap) {
       window.clearTimeout(cardTapRef.current.timer);
       cardTapRef.current = { slug: "", at: 0, timer: 0 };
-      flashHeartBurst(item.slug);
+      flashHeartBurst(item.url);
       setStudio((current) => {
-        const already = Boolean(current.hearts[item.slug] || current.hearts[item.url]);
-        if (already) return current;
+        if (heartKey(current, item)) return current;
         return toggleHeart(current, item);
       });
       return;
@@ -1121,8 +1310,8 @@ export default function HomePage() {
       setUrl(value);
       setTalk(data);
       if (meta) setTalkMeta(meta);
-      if (data?.duration && meta?.slug) {
-        rememberTalkDuration(meta.slug, data.duration);
+      if (data?.duration && meta?.url) {
+        rememberTalkDuration(meta.url, data.duration);
       }
     } catch (loadError) {
       setError(loadError.message || "No se pudo cargar el discurso.");
@@ -1137,6 +1326,35 @@ export default function HomePage() {
     setSessionsOpen(false);
     setVocabFocusTalk(focusTalk);
     setVocabOpen(true);
+  }
+
+  function showView(next, name = "") {
+    setView(next);
+    setSpeakerName(name);
+    setQuery("");
+    setError("");
+    setVocabOpen(false);
+    setSessionsOpen(false);
+  }
+
+  function downloadBackup() {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([exportStudioState(studio)], { type: "application/json" }));
+    link.download = "discurso-copia.json";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  }
+
+  async function restoreBackup(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      setStudio(importStudioState(studio, await file.text()));
+      setBackupNote("Listo. Se agregaron tus palabras y favoritos.");
+    } catch (restoreError) {
+      setBackupNote(restoreError.message);
+    }
   }
 
   if (talk) {
@@ -1178,8 +1396,7 @@ export default function HomePage() {
                 onPlay={() => setVideoStarted(true)}
                 onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
                 onLoadedMetadata={(event) => {
-                  const slug = talkMeta?.slug;
-                  if (slug) rememberTalkDuration(slug, event.currentTarget.duration);
+                  if (talkMeta?.url) rememberTalkDuration(talkMeta.url, event.currentTarget.duration);
                 }}
               />
               {!videoStarted ? (
@@ -1227,6 +1444,11 @@ export default function HomePage() {
         </section>
 
         <div className="stage-sheet">
+          {talk.approximateTiming && talk.video ? (
+            <p className="stage-note">
+              Este video no trae subtítulos oficiales, así que el texto avanza con tiempos aproximados.
+            </p>
+          ) : null}
           <section className="lang-block lang-en" aria-label="Inglés">
             <Teleprompter
               cues={englishCues}
@@ -1272,11 +1494,16 @@ export default function HomePage() {
                 <strong>
                   <IconBook /> Vocabulario
                 </strong>
+                {videoStarted ? (
+                  <button className="vocab-peek-resume" type="button" onClick={resumeVideo}>
+                    Seguir viendo
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => {
                     bumpPeekTimer();
-                    openVocab(talkMeta?.slug || "");
+                    openVocab(talkMeta?.url || "");
                   }}
                 >
                   Ver todo ›
@@ -1333,24 +1560,45 @@ export default function HomePage() {
 
   return (
     <main className="app-home">
-      <header className="home-brand">
-        <IconTemple />
-        <h1>Discurso</h1>
+      <header className="home-hero">
+        <img className="home-logo" src="/logo.webp" alt="" width={640} height={640} />
+        <div className="home-hero-text">
+          <h1>Discurso</h1>
+          <p>Mira el discurso, sigue las palabras en inglés y léelas en español al mismo tiempo.</p>
+          <InstallButton />
+        </div>
       </header>
 
-      <div className="home-toolbar">
+      <nav className="home-toolbar" aria-label="Secciones">
         <button
-          className={`tool-btn${sessionsOpen ? " active" : ""}`}
+          className={`tool-btn${!vocabOpen && view === "conference" ? " active" : ""}`}
           type="button"
+          aria-haspopup="dialog"
           onClick={() => {
-            setSessionsOpen((value) => !value);
+            setSessionsOpen(true);
+            setOpenYear(conference?.year || "");
             setVocabOpen(false);
-            setVocabFocusTalk("");
           }}
         >
           <IconCalendar />
-          Conferencia General
+          Conferencias
           <IconChevron />
+        </button>
+        <button
+          className={`tool-btn${!vocabOpen && (view === "speakers" || view === "speaker") ? " active" : ""}`}
+          type="button"
+          onClick={() => showView("speakers")}
+        >
+          <IconPeople />
+          Discursantes
+        </button>
+        <button
+          className={`tool-btn${!vocabOpen && view === "favorites" ? " active" : ""}`}
+          type="button"
+          onClick={() => showView("favorites")}
+        >
+          <IconHeart />
+          Favoritos
         </button>
         <button
           className={`tool-btn${vocabOpen ? " active" : ""}`}
@@ -1364,7 +1612,7 @@ export default function HomePage() {
           <IconBook />
           Vocabulario
         </button>
-      </div>
+      </nav>
 
       {vocabOpen ? (
         <section className="sheet vocab-sheet">
@@ -1417,36 +1665,130 @@ export default function HomePage() {
               </article>
             ))
           )}
+          <div className="backup">
+            <p>Tus palabras y favoritos viven solo en este dispositivo. Guarda una copia para pasarlos a otro.</p>
+            <div className="backup-actions">
+              <button className="tool-btn" type="button" onClick={downloadBackup}>
+                Guardar copia
+              </button>
+              <label className="tool-btn">
+                Cargar copia
+                <input type="file" accept="application/json,.json" onChange={restoreBackup} />
+              </label>
+            </div>
+            {backupNote ? <p role="status">{backupNote}</p> : null}
+          </div>
         </section>
       ) : (
-        <section className="conference">
-          <p className="eyebrow conference-eyebrow">Conferencia General</p>
-          <h2 className="conference-heading" key={conferenceHeading}>
-            {conferenceHeading}
+        <>
+          {view === "conference" && !query.trim() ? (
+            <section className="recommended" aria-labelledby="recomendados">
+              <h2 className="section-heading" id="recomendados">
+                Recomendados
+              </h2>
+              <div className="topics">
+                {TOPICS.map((item) => (
+                  <button
+                    key={item.name}
+                    className={`topic${item.name === topic ? " active" : ""}`}
+                    type="button"
+                    aria-pressed={item.name === topic}
+                    onClick={() => setTopic(item.name)}
+                  >
+                    {item.name}
+                  </button>
+                ))}
+              </div>
+              <div className="shelf">
+                {TOPICS.find((item) => item.name === topic).talks.map((item) => (
+                  <button
+                    className="shelf-card"
+                    type="button"
+                    key={item.id}
+                    disabled={loading}
+                    onClick={() => loadTalk(item.url, item)}
+                  >
+                    <span className="shelf-photo">
+                      <SpeakerPhoto photo={item.photo} speaker={item.speaker} />
+                    </span>
+                    <strong>{item.title}</strong>
+                    <span>{item.speaker}</span>
+                    <small>{item.conferenceLabel}</small>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null}
+        <section className="conference" id="discursos">
+          {view === "speaker" ? (
+            <button className="link-btn" type="button" onClick={() => showView("speakers")}>
+              ‹ Todos los discursantes
+            </button>
+          ) : null}
+          <p className="eyebrow conference-eyebrow">{eyebrow}</p>
+          <h2 className="conference-heading" key={heading}>
+            {heading}
           </h2>
 
+          {view === "speakers" ? (
+            <div className="speaker-grid">
+              {SPEAKERS.map((name) => (
+                <button className="speaker" type="button" key={name} onClick={() => showView("speaker", name)}>
+                  {name}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <>
           <div className="search-wrap">
             <IconSearch />
             <input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar un discurso…"
+              placeholder={view === "conference" ? "Buscar en todos los años…" : "Buscar un discurso…"}
               aria-label="Buscar un discurso"
             />
           </div>
 
-          {conferenceError && !conference ? <p className="error">{conferenceError}</p> : null}
+          {loading ? (
+            <p className="hint" role="status">
+              Cargando…
+            </p>
+          ) : null}
+          {error ? (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {conferenceError && view === "conference" ? (
+            <p className="error" role="alert">
+              {conferenceError}
+            </p>
+          ) : null}
+          {needsCatalog && pendingDecades.length ? (
+            <p className="hint" role="status">
+              Reuniendo los discursos de todos los años… La primera vez puede tardar un poco.
+            </p>
+          ) : null}
+          {needsCatalog && failedDecades.length ? (
+            <p className="hint">
+              Faltan algunos años.{" "}
+              <button className="link-btn" type="button" onClick={retryCatalog}>
+                Volver a intentar
+              </button>
+            </p>
+          ) : null}
 
           <div className="talk-list">
-            {visibleTalks.map((item) => {
-              const liked = Boolean(studio.hearts[item.slug] || studio.hearts[item.url]);
+            {shownTalks.map((item) => {
+              const liked = Boolean(heartKey(studio, item));
               const durationLabel =
-                formatMinutes(studio.durations?.[item.slug]) ||
+                formatMinutes(studio.durations?.[item.url]) ||
                 formatMinutes(item.duration) ||
                 "";
               return (
-                <article className={`talk-row${item.calling ? " has-calling" : ""}`} key={item.slug}>
+                <article className={`talk-row${item.calling ? " has-calling" : ""}`} key={item.url}>
                   <button
                     className="talk-row-photo"
                     type="button"
@@ -1454,12 +1796,8 @@ export default function HomePage() {
                     aria-label={`Foto de ${item.speaker}`}
                     onClick={(event) => handleTalkPhotoTap(event, item)}
                   >
-                    {item.photo ? (
-                      <img src={item.photo} alt="" loading="lazy" />
-                    ) : (
-                      <div className="talk-row-fallback">{(item.speaker || "?").slice(0, 1)}</div>
-                    )}
-                    {heartBurstId === item.slug ? (
+                    <SpeakerPhoto photo={item.photo} speaker={item.speaker} />
+                    {heartBurstId === item.url ? (
                       <span className="heart-burst" aria-hidden="true">
                         <IconHeart filled />
                       </span>
@@ -1474,10 +1812,15 @@ export default function HomePage() {
                     {item.calling ? <span className="calling-pill">{oneLineCalling(item.calling)}</span> : null}
                     <p className="talk-row-speaker">{item.speaker}</p>
                     <p className="talk-row-title">{item.title}</p>
-                    {durationLabel ? (
+                    {view !== "conference" || searching || durationLabel ? (
                       <p className="talk-row-meta">
-                        <IconClock />
-                        {durationLabel}
+                        {view !== "conference" || searching ? <span>{item.conferenceLabel}</span> : null}
+                        {durationLabel ? (
+                          <>
+                            <IconClock />
+                            {durationLabel}
+                          </>
+                        ) : null}
                       </p>
                     ) : null}
                   </button>
@@ -1493,12 +1836,22 @@ export default function HomePage() {
               );
             })}
           </div>
-          {loading ? <p className="hint">Cargando…</p> : null}
-          {error ? <p className="error">{error}</p> : null}
-          {!loading && conference && !visibleTalks.length ? (
-            <p className="hint">No hay discursos que coincidan con la búsqueda.</p>
+          {visibleTalks.length > shownTalks.length ? (
+            <p className="hint">
+              Se muestran {shownTalks.length} de {visibleTalks.length}. Escribe algo más para acortar la lista.
+            </p>
           ) : null}
+          {!loading && !visibleTalks.length && !(needsCatalog && pendingDecades.length) && (conference || view !== "conference") ? (
+            <p className="hint">
+              {view === "favorites" && !query.trim()
+                ? "Toca el corazón de un discurso para guardarlo aquí."
+                : "No hay discursos que coincidan con la búsqueda."}
+            </p>
+          ) : null}
+            </>
+          )}
         </section>
+        </>
       )}
 
       {sessionsOpen ? (

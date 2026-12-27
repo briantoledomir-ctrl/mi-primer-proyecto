@@ -2,6 +2,7 @@ import { allowRequest, requestKey } from "../../../lib/limit.js";
 import { speakAudio } from "../../../lib/talk.js";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(request) {
   if (!allowRequest(`speak:${requestKey(request)}`, 90)) {
