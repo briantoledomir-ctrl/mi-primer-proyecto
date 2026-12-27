@@ -1,0 +1,26 @@
+# Temporal: entrega los grupos ya terminados. Se borra al terminar.
+name: Entrega parcial
+on:
+  push:
+    branches: [sincronizar-parcial]
+    paths: [.github/workflows/parcial.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  parcial:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52077315620
+          github-token: ${{ github.token }}
+          path: resultados
+          merge-multiple: true
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f resultados
+          git commit -qm "Tiempos de voz, entrega parcial [skip ci]"
+          git push
