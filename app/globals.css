@@ -1352,6 +1352,68 @@ button {
   gap: 12px;
 }
 
+.conference-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.conference-heading button svg {
+  width: 26px;
+  height: 26px;
+  color: var(--electric);
+}
+
+.source-sheet h2 {
+  margin: 0 0 10px;
+  font-size: 22px;
+}
+
+.source-item {
+  width: 100%;
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 4px;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--navy);
+  text-align: left;
+  cursor: pointer;
+}
+
+.source-item strong,
+.source-item small {
+  display: block;
+}
+
+.source-item strong {
+  font-size: 17px;
+}
+
+.source-item small {
+  margin-top: 3px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.source-item svg {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  color: var(--electric);
+}
+
 .speaker-group {
   margin-bottom: 30px;
 }

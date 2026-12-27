@@ -1,4 +1,5 @@
 import { allowRequest, requestKey } from "../../../lib/limit.js";
+import { isSource, loadSource } from "../../../lib/sources.js";
 import { listConferences, loadConference, loadDecade, loadLatestConference } from "../../../lib/conference.js";
 
 export const runtime = "nodejs";
@@ -18,6 +19,12 @@ export async function GET(request) {
     if (searchParams.get("list") === "1") {
       const list = await listConferences();
       return Response.json(list, { headers: CACHED });
+    }
+
+    const source = searchParams.get("source");
+    if (source) {
+      if (!isSource(source)) return Response.json({ error: "Elige una fuente válida." }, { status: 400 });
+      return Response.json(await loadSource(source), { headers: CACHED });
     }
 
     const decade = searchParams.get("decade");

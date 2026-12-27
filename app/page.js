@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SPEAKER_GROUPS } from "../lib/leaders.js";
+import { SOURCES } from "../lib/source-list.js";
 import { TOPICS } from "../lib/recommended.js";
 import {
   addVocabWord,
@@ -822,6 +823,7 @@ function phraseAround(words, wordIndex, maxWords = 4) {
     .join(" ");
 }
 
+const OTHER_SOURCES = SOURCES.filter((item) => item.id !== "conferencias");
 const EMPTY_STUDIO = { hearts: {}, vocab: {}, durations: {} };
 
 function SpeakerPhoto({ photo, speaker }) {
@@ -912,14 +914,18 @@ export default function HomePage() {
   const [vocabFocusTalk, setVocabFocusTalk] = useState("");
   const [query, setQuery] = useState("");
   const [studio, setStudio] = useState(EMPTY_STUDIO);
-  // Vista de la portada: "conference", "speakers", "speaker" o "favorites".
+  // Vista de la portada: "conference", "source", "speakers", "speaker" o "favorites".
   const [view, setView] = useState("conference");
   const [speakerName, setSpeakerName] = useState("");
+  const [sourceId, setSourceId] = useState("");
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [sourceTalks, setSourceTalks] = useState({});
   const [featured, setFeatured] = useState(null);
   const [topic, setTopic] = useState(TOPICS[0].name);
   const [catalog, setCatalog] = useState({});
   const [backupNote, setBackupNote] = useState("");
   const catalogWanted = useRef(new Set());
+  const sourcesWanted = useRef(new Set());
   const [selectedKey, setSelectedKey] = useState("");
   const [savedWordKey, setSavedWordKey] = useState("");
   const [peekWord, setPeekWord] = useState(null);
@@ -951,6 +957,8 @@ export default function HomePage() {
   const pendingDecades = decades.filter((decade) => !catalog[decade]);
   const failedDecades = decades.filter((decade) => catalog[decade]?.error);
 
+  const failedSources = Object.values(sourceTalks).some((entry) => entry.error);
+
   // El catálogo completo se pide por décadas y solo cuando hace falta.
   useEffect(() => {
     if (!needsCatalog) return;
@@ -965,14 +973,36 @@ export default function HomePage() {
     }
   }, [needsCatalog, decades, catalog]);
 
+  // Las otras fuentes se piden al abrirlas, al buscar y al ver a un discursante.
+  useEffect(() => {
+    const wanted = needsCatalog ? OTHER_SOURCES.map((item) => item.id) : view === "source" ? [sourceId] : [];
+    for (const id of wanted) {
+      if (sourcesWanted.current.has(id)) continue;
+      sourcesWanted.current.add(id);
+      fetch(`/api/conference?source=${id}`)
+        .then((response) => (response.ok ? response.json() : Promise.reject(new Error("Sin respuesta"))))
+        .then((data) => setSourceTalks((current) => ({ ...current, [id]: { talks: data.talks, error: false } })))
+        .catch(() => setSourceTalks((current) => ({ ...current, [id]: { talks: [], error: true } })));
+    }
+  }, [needsCatalog, view, sourceId, sourceTalks]);
+
+  function retrySources() {
+    for (const [id, entry] of Object.entries(sourceTalks)) if (entry.error) sourcesWanted.current.delete(id);
+    setSourceTalks((current) => Object.fromEntries(Object.entries(current).filter(([, entry]) => !entry.error)));
+  }
+
   function retryCatalog() {
+    retrySources();
     for (const decade of failedDecades) catalogWanted.current.delete(decade);
     setCatalog((current) => Object.fromEntries(Object.entries(current).filter(([, entry]) => !entry.error)));
   }
 
   const allTalks = useMemo(
-    () => decades.flatMap((decade) => catalog[decade]?.talks || []),
-    [decades, catalog],
+    () => [
+      ...decades.flatMap((decade) => catalog[decade]?.talks || []),
+      ...Object.values(sourceTalks).flatMap((entry) => entry.talks),
+    ],
+    [decades, catalog, sourceTalks],
   );
 
   const visibleTalks = useMemo(() => {
@@ -980,6 +1010,8 @@ export default function HomePage() {
     let talks = conference?.talks || [];
     if (view === "favorites") {
       talks = Object.values(studio.hearts).sort((a, b) => (b.at || 0) - (a.at || 0));
+    } else if (view === "source") {
+      talks = sourceTalks[sourceId]?.talks || [];
     } else if (view === "speaker") {
       talks = allTalks.filter((item) => item.speaker === speakerName);
     } else if (searching) {
@@ -998,7 +1030,7 @@ export default function HomePage() {
     if (view === "conference" && !searching) return talks;
     if (view === "favorites") return talks;
     return [...talks].sort((a, b) => `${b.year}${b.month}`.localeCompare(`${a.year}${a.month}`));
-  }, [conference, query, view, studio.hearts, allTalks, speakerName, searching]);
+  }, [conference, query, view, studio.hearts, allTalks, speakerName, searching, sourceTalks, sourceId]);
 
   // Una búsqueda en todos los años puede dar cientos de resultados.
   const shownTalks = visibleTalks.slice(0, 200);
@@ -1012,12 +1044,14 @@ export default function HomePage() {
   const conferenceHeading = conference?.label || "Conferencia General";
   const heading = {
     conference: searching ? "Resultados" : conferenceHeading,
+    source: SOURCES.find((item) => item.id === sourceId)?.name || "",
     speakers: "Discursantes",
     speaker: speakerName,
     favorites: "Favoritos",
   }[view];
   const eyebrow = {
     conference: searching ? "Todos los años" : "Conferencia General",
+    source: "Primera Presidencia y los Doce",
     speakers: "Primera Presidencia y los Doce",
     speaker: "Todos sus discursos",
     favorites: "Guardados en este dispositivo",
@@ -1586,6 +1620,16 @@ export default function HomePage() {
     setError("");
     setVocabOpen(false);
     setSessionsOpen(false);
+    setSourcesOpen(false);
+  }
+
+  function openSource(id) {
+    if (id === "conferencias") {
+      showView("conference");
+      return;
+    }
+    setSourceId(id);
+    showView("source");
   }
 
   function downloadBackup() {
@@ -1855,7 +1899,13 @@ export default function HomePage() {
             {item.calling ? <small>{oneLineCalling(item.calling)}</small> : null}
             {conferenceLabel || durationLabel ? (
               <span className="talk-card-meta">
-                {conferenceLabel ? <span>{conferenceLabel}</span> : null}
+                {conferenceLabel ? (
+                  <span>
+                    {item.source && view !== "source"
+                      ? `${SOURCES.find((entry) => entry.id === item.source)?.kind} · ${conferenceLabel}`
+                      : conferenceLabel}
+                  </span>
+                ) : null}
                 {durationLabel ? (
                   <span>
                     <IconClock />
@@ -1893,17 +1943,13 @@ export default function HomePage() {
 
       <nav className="home-toolbar" aria-label="Secciones">
         <button
-          className={`tool-btn${!vocabOpen && view === "conference" ? " active" : ""}`}
+          className={`tool-btn${!vocabOpen && (view === "conference" || view === "source") ? " active" : ""}`}
           type="button"
           aria-haspopup="dialog"
-          onClick={() => {
-            setSessionsOpen(true);
-            setOpenYear(conference?.year || "");
-            setVocabOpen(false);
-          }}
+          onClick={() => setSourcesOpen(true)}
         >
           <IconCalendar />
-          Conferencias
+          Fuentes
           <IconChevron />
         </button>
         <button
@@ -2063,7 +2109,22 @@ export default function HomePage() {
           ) : null}
           <p className="eyebrow conference-eyebrow">{eyebrow}</p>
           <h2 className="conference-heading" key={heading}>
-            {heading}
+            {view === "conference" && !searching ? (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-label={`${heading}. Elegir otra conferencia`}
+                onClick={() => {
+                  setSessionsOpen(true);
+                  setOpenYear(conference?.year || "");
+                }}
+              >
+                {heading}
+                <IconChevron />
+              </button>
+            ) : (
+              heading
+            )}
           </h2>
 
           {view === "speakers" ? (
@@ -2115,12 +2176,25 @@ export default function HomePage() {
               {conferenceError}
             </p>
           ) : null}
+          {view === "source" && !sourceTalks[sourceId] ? (
+            <p className="hint" role="status">
+              Cargando…
+            </p>
+          ) : null}
+          {view === "source" && sourceTalks[sourceId]?.error ? (
+            <p className="hint">
+              No se pudo cargar esta fuente.{" "}
+              <button className="link-btn" type="button" onClick={retrySources}>
+                Volver a intentar
+              </button>
+            </p>
+          ) : null}
           {needsCatalog && pendingDecades.length ? (
             <p className="hint" role="status">
               Reuniendo los discursos de todos los años… La primera vez puede tardar un poco.
             </p>
           ) : null}
-          {needsCatalog && failedDecades.length ? (
+          {needsCatalog && (failedDecades.length || failedSources) ? (
             <p className="hint">
               Faltan algunos años.{" "}
               <button className="link-btn" type="button" onClick={retryCatalog}>
@@ -2139,7 +2213,7 @@ export default function HomePage() {
               Se muestran {shownTalks.length} de {visibleTalks.length}. Escribe algo más para acortar la lista.
             </p>
           ) : null}
-          {!loading && !visibleTalks.length && !(needsCatalog && pendingDecades.length) && (conference || view !== "conference") ? (
+          {!loading && !visibleTalks.length && !(view === "source" && (!sourceTalks[sourceId] || sourceTalks[sourceId].error)) && !(needsCatalog && pendingDecades.length) && (conference || view !== "conference") ? (
             <p className="hint">
               {view === "favorites" && !query.trim()
                 ? "Toca el corazón de un discurso para guardarlo aquí."
@@ -2155,6 +2229,32 @@ export default function HomePage() {
       <footer className="home-foot">
         <InstallButton />
       </footer>
+
+      {sourcesOpen ? (
+        <div className="session-sheet-backdrop" role="presentation" onClick={() => setSourcesOpen(false)}>
+          <section
+            className="session-sheet source-sheet"
+            role="dialog"
+            aria-label="Elegir una fuente"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="session-sheet-handle" aria-hidden="true" />
+            <h2>Fuentes</h2>
+            {SOURCES.map((item) => {
+              const current = item.id === (view === "source" ? sourceId : view === "conference" ? "conferencias" : "");
+              return (
+                <button className="source-item" type="button" key={item.id} onClick={() => openSource(item.id)}>
+                  <span>
+                    <strong>{item.name}</strong>
+                    <small>{item.detail}</small>
+                  </span>
+                  {current ? <IconCheck /> : null}
+                </button>
+              );
+            })}
+          </section>
+        </div>
+      ) : null}
 
       {sessionsOpen ? (
         <div
