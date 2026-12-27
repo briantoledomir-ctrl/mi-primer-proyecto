@@ -181,56 +181,62 @@ button {
   gap: 12px;
 }
 
-.talk-row {
+.talk-card {
   position: relative;
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 40px;
-  gap: 14px;
-  align-items: start;
-  width: 100%;
-  min-height: 96px;
-  border: 0;
-  background: var(--surface);
+  height: 172px;
   border-radius: 20px;
-  padding: 14px;
-  text-align: left;
-  color: inherit;
-  box-shadow: var(--shadow);
+  overflow: hidden;
+  background: #000;
+  color: #fff;
   transition: transform var(--motion);
 }
 
-.talk-row:active {
+.talk-card:active {
   transform: scale(0.98);
 }
 
-.talk-row-photo {
-  position: relative;
-  width: 64px;
-  height: 64px;
-  margin-top: 2px;
-  border: 0;
+.talk-card-open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
   padding: 0;
-  border-radius: 14px;
-  overflow: hidden;
-  background: rgba(11, 27, 63, 0.06);
-  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
   cursor: pointer;
-  box-shadow: inset 0 0 0 0.5px var(--hairline);
-  align-self: start;
 }
 
-.talk-row-photo:disabled,
-.talk-row-body:disabled {
+.talk-card-open:disabled {
   opacity: 0.6;
 }
 
-.talk-row-photo img {
+.talk-card-open:focus-visible {
+  outline: 3px solid var(--electric);
+  outline-offset: -3px;
+  border-radius: 20px;
+}
+
+/* La persona está al centro de la foto, así que queda centrada a la izquierda. */
+.talk-card-photo {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 62%;
+}
+
+.talk-card-photo img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center 30%;
   display: block;
-  filter: saturate(0.9);
+  object-fit: cover;
+  object-position: center 25%;
+}
+
+.talk-card-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, transparent 46%, rgba(0, 0, 0, 0.3) 60%, rgba(0, 0, 0, 0.74) 79%, #000 98%);
 }
 
 .talk-row-fallback {
@@ -238,75 +244,58 @@ button {
   height: 100%;
   display: grid;
   place-items: center;
+  font-size: 38px;
   font-weight: 700;
-  color: var(--muted);
-  background: linear-gradient(160deg, #e8eef8, #dfe7f3);
+  color: rgba(255, 255, 255, 0.72);
+  background: #1b2c55;
 }
 
-.talk-row-body {
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  text-align: left;
-  color: inherit;
-  cursor: pointer;
+.talk-card-text {
+  position: absolute;
+  inset: 0 16px 0 47%;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 5px;
 }
 
-.calling-pill {
-  display: block;
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  color: rgba(47, 107, 255, 0.85);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  line-height: 1.2;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.talk-row-speaker {
-  margin: 0;
+.talk-card-text strong {
   font-size: 17px;
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--navy);
-  letter-spacing: -0.02em;
-}
-
-.talk-row-title {
-  margin: 0;
-  color: var(--muted);
-  font-size: 15px;
-  font-weight: 400;
-  line-height: 1.35;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.talk-row-meta {
-  margin: 0;
+.talk-card-speaker {
+  font-size: 15px;
+}
+
+.talk-card-text small {
+  font-size: 12px;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.talk-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.talk-card-meta span {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
 }
 
-.talk-row-meta svg {
+.talk-card-meta svg {
   width: 14px;
   height: 14px;
 }
@@ -323,9 +312,19 @@ button {
   transition: color var(--motion), transform var(--motion);
 }
 
-.talk-row.has-calling .heart-btn {
-  /* Sit beside the speaker name under the one-line calling. */
-  margin-top: 16px;
+.talk-card .heart-btn {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 44px;
+  height: 44px;
+  color: #fff;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.6));
+  cursor: pointer;
+}
+
+.talk-card .heart-btn.liked {
+  color: #8db1ff;
 }
 
 .heart-btn svg {
@@ -352,12 +351,12 @@ button {
 
 .heart-burst {
   position: absolute;
-  left: 50%;
+  left: 31%;
   top: 50%;
-  width: 28px;
-  height: 28px;
-  margin: -14px 0 0 -14px;
-  color: var(--electric);
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  color: #fff;
   pointer-events: none;
   animation: heartBurst 0.7s var(--ease-out) forwards;
   z-index: 3;
@@ -859,36 +858,53 @@ button {
 }
 
 .teleprompter {
+  touch-action: none;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
   position: relative;
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 91%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 91%, transparent 100%);
 }
 
 .teleprompter-track {
-  /* Keep scroll room for centering without a huge empty visual band. */
-  padding: 42% 2px 42%;
+  padding: 1.6rem 6px 4.6rem;
   will-change: transform;
 }
 
+/* La frase que se dice crece y las demás se apartan. Solo cambia la escala, así
+   que ninguna línea se reacomoda. */
 .cue {
+  --lit: #2864d9;
+  --glow-color: rgba(40, 100, 217, 0.34);
   margin: 0;
   padding: 8px 0;
   line-height: 1.55;
   font-size: 20px;
   font-family: var(--font-serif);
   color: var(--navy);
-  white-space: normal;
-  word-spacing: normal;
-  letter-spacing: normal;
+  opacity: 0.5;
+  transform: scale(0.94);
+  transform-origin: left center;
+  transition:
+    transform 0.6s var(--ease-out),
+    opacity 0.6s var(--ease-out);
+}
+
+.cue.is-past {
+  opacity: 0.74;
+}
+
+.cue.is-active {
+  opacity: 1;
+  transform: none;
+}
+
+.is-browsing .cue {
+  opacity: 0.9;
 }
 
 .lang-es .cue {
-  font-family: var(--font-serif);
-  font-size: 17px;
-  line-height: 1.55;
   color: #3e4c66;
 }
 
@@ -897,40 +913,60 @@ button {
   background: transparent;
   color: inherit;
   font: inherit;
-  /* Keep a stable weight so the active pill never reflows the line. */
+  /* El peso no cambia, para que la línea no se mueva. */
   font-weight: 750;
   border-radius: 7px;
   padding: 1px 3px;
   margin: 0;
   cursor: pointer;
   position: relative;
-  display: inline;
+  display: inline-block;
   line-height: inherit;
   vertical-align: baseline;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
+  transform-origin: center 70%;
   transition:
-    color 0.95s ease-out,
-    background-color 0.95s ease-out,
-    box-shadow 0.95s ease-out;
+    transform 0.5s var(--ease-out),
+    color 0.7s ease-out,
+    opacity 0.35s ease-out,
+    text-shadow 0.7s ease-out;
 }
 
-.cue button.word:not(.is-now):not(.tapped) {
-  /* Match the pre-redesign inactive look without changing metrics. */
-  -webkit-text-stroke: 0.28px transparent;
-  text-shadow: none;
-  font-synthesis: none;
+/* Lo que falta de la frase espera en tenue y se enciende al decirse. */
+.cue.is-active button.word:not(.is-said):not(.is-now):not(.tapped) {
+  opacity: 0.56;
 }
 
 .cue button.word.is-now {
-  color: #2864d9;
-  background: #e8f0ff;
-  font-weight: 750;
-  box-shadow: 0 0 16px rgba(40, 100, 217, 0.22);
+  z-index: 1;
+  color: var(--lit);
+  transform: translateY(-0.06em) scale(1.14);
+  text-shadow: 0 0 0.7em var(--glow-color);
   transition:
-    color 0.12s ease-out,
-    background-color 0.12s ease-out,
-    box-shadow 0.12s ease-out;
+    transform 0.26s cubic-bezier(0.2, 1.9, 0.4, 1),
+    color 0.08s linear,
+    text-shadow 0.12s linear;
+}
+
+/* Trazo de luz que corre bajo la palabra mientras se dice. */
+.cue button.word.is-now::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 0.14em;
+  height: 0.13em;
+  border-radius: 1em;
+  background: linear-gradient(to right, transparent, var(--lit) 55%, var(--lit));
+  box-shadow: 0 0 0.6em var(--glow-color);
+  transform-origin: left;
+  animation: wordSweep var(--word-time, 0.3s) cubic-bezier(0.3, 0.7, 0.4, 1) both;
+  pointer-events: none;
+}
+
+@keyframes wordSweep {
+  from {
+    transform: scaleX(0);
+  }
 }
 
 .cue button.word.tapped {
@@ -1305,56 +1341,9 @@ button {
   scroll-padding: 16px;
 }
 
-.shelf-card {
-  flex: 0 0 210px;
+.shelf .talk-card {
+  flex: 0 0 min(350px, 86vw);
   scroll-snap-align: start;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 0 0 4px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.shelf-card:disabled {
-  opacity: 0.6;
-}
-
-.shelf-photo {
-  display: block;
-  aspect-ratio: 4 / 3;
-  margin-bottom: 7px;
-  border-radius: 16px;
-  overflow: hidden;
-  background: rgba(11, 27, 63, 0.06);
-}
-
-.shelf-photo img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-  object-position: center 25%;
-}
-
-.shelf-photo .talk-row-fallback {
-  font-size: 34px;
-}
-
-.shelf-card strong {
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-}
-
-.shelf-card span,
-.shelf-card small {
-  color: var(--muted);
-  font-size: 14px;
 }
 
 .speaker-grid {
@@ -1536,9 +1525,6 @@ button:focus-visible {
     font-size: 25px;
   }
 
-  .lang-es .cue {
-    font-size: 21px;
-  }
 }
 
 /* —— Teléfono acostado —— */
@@ -1584,8 +1570,29 @@ button:focus-visible {
   }
 
   .talk-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
+    gap: 18px;
+  }
+
+  .talk-list .talk-card {
+    height: 216px;
+  }
+
+  .talk-list .talk-card-text strong {
+    font-size: 22px;
+  }
+
+  .talk-list .talk-card-speaker {
+    font-size: 17px;
+  }
+
+  .talk-list .talk-card-text small,
+  .talk-list .talk-card-meta {
+    font-size: 14px;
+  }
+
+  .shelf .talk-card {
+    flex-basis: 400px;
+    height: 190px;
   }
 
   .speaker-grid {
@@ -1596,7 +1603,7 @@ button:focus-visible {
     max-width: 520px;
   }
 
-  .talk-row:hover {
+  .talk-card:hover {
     transform: translateY(-2px);
   }
 }
@@ -1633,9 +1640,6 @@ button:focus-visible {
     font-size: 28px;
   }
 
-  .lang-es .cue {
-    font-size: 23px;
-  }
 }
 
 /* —— Pantalla completa en computador ——
@@ -1752,16 +1756,16 @@ button:focus-visible {
 }
 
 .is-cinema .cue {
+  --lit: #a9c6ff;
+  --glow-color: rgba(92, 146, 255, 0.95);
   color: #fff;
   font-size: clamp(25px, 2.15vw, 44px);
 }
 
 .is-cinema .lang-es .cue {
-  color: rgba(255, 255, 255, 0.82);
-  font-size: clamp(21px, 1.75vw, 36px);
+  color: #dbe4f5;
 }
 
-.is-cinema .cue button.word.is-now,
 .is-cinema .cue button.word.tapped {
   color: #fff;
   background: #2864d9;
@@ -1806,6 +1810,22 @@ button:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+/* Con el cursor quieto queda solo la imagen y las palabras. */
+.is-cinema .cinema-controls,
+.is-cinema .stage-header {
+  transition: opacity 0.45s ease-out;
+}
+
+.is-quiet .cinema-controls,
+.is-quiet .stage-header {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.is-quiet .stage-video {
+  cursor: none;
 }
 
 .cinema-controls button {

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LEADERS } from "../lib/leaders.js";
 import { TOPICS } from "../lib/recommended.js";
 import {
@@ -195,6 +195,33 @@ function useCinema() {
     return () => media.removeEventListener("change", update);
   }, []);
   return matches;
+}
+
+// Los botones del video aparecen al mover el cursor sobre el video o abajo, y
+// se van solos. Con el video en pausa se quedan.
+function useAutoHide(active, playing) {
+  const [awake, setAwake] = useState(true);
+  const timerRef = useRef(0);
+  const wake = useCallback(() => {
+    setAwake(true);
+    window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setAwake(false), 2200);
+  }, []);
+  useEffect(() => {
+    if (!active) return undefined;
+    wake();
+    const onMove = (event) => {
+      if (event.clientX < window.innerWidth * 0.5 || event.clientY > window.innerHeight * 0.84) wake();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("keydown", wake);
+    return () => {
+      window.clearTimeout(timerRef.current);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("keydown", wake);
+    };
+  }, [active, playing, wake]);
+  return active && playing && !awake;
 }
 
 function CinemaControls({ videoRef, time, duration, playing }) {
@@ -512,25 +539,41 @@ function cueStructureKey(cues) {
   return `${cues.length}:${Number(cues[0].start).toFixed(2)}:${Number(cues[cues.length - 1].end).toFixed(2)}`;
 }
 
-function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey, savedWordKey }) {
+const LINES_BELOW = 2.3;
+
+function wordSeconds(cue, wordAt, count) {
+  const end = wordAt + 1 < count ? wordStartTime(cue, wordAt + 1) : cue.end;
+  return Math.max(0.12, end - wordStartTime(cue, wordAt));
+}
+
+// Tiempo que el texto espera quieto, después de moverlo a mano, antes de volver
+// a seguir la voz.
+const BROWSE_MS = 4000;
+
+function Teleprompter({ cues, time, playing, browseRef, language, emptyText, onWordTap, selectedKey, savedWordKey }) {
   const viewportRef = useRef(null);
   const trackRef = useRef(null);
   const lineRefs = useRef([]);
   const offsetRef = useRef(0);
   const rafRef = useRef(0);
+  const lineHeightRef = useRef(0);
   const timeRef = useRef(time);
   const cuesRef = useRef(cues);
   const cueHoldRef = useRef(-1);
   const wordHoldRef = useRef({ cue: -1, word: -1, time: 0 });
   const [highlight, setHighlight] = useState({ cueIndex: -1, wordIndex: -1 });
 
+  const playingRef = useRef(playing);
+
   timeRef.current = time;
   cuesRef.current = cues;
+  playingRef.current = playing;
   const structureKey = cueStructureKey(cues);
 
   useEffect(() => {
     lineRefs.current = lineRefs.current.slice(0, cues.length);
     offsetRef.current = 0;
+    lineHeightRef.current = 0;
     cueHoldRef.current = -1;
     wordHoldRef.current = { cue: -1, word: -1, time: 0 };
     setHighlight({ cueIndex: -1, wordIndex: -1 });
@@ -538,6 +581,61 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
   }, [structureKey, language, cues.length]);
 
   useEffect(() => {
+    // Altura del recuadro donde va la línea que se está diciendo.
+    const anchor = () => viewportRef.current.clientHeight - lineHeightRef.current * LINES_BELOW;
+    const clampOffset = (value) =>
+      Math.min(Math.max(0, trackRef.current.scrollHeight - viewportRef.current.clientHeight), Math.max(0, value));
+
+    const moveBy = (pixels) => {
+      if (!viewportRef.current || !trackRef.current) return;
+      offsetRef.current = clampOffset(offsetRef.current + pixels);
+      const at = offsetRef.current + anchor();
+      const index = Math.max(
+        0,
+        lineRefs.current.findLastIndex((node) => node && node.offsetTop <= at),
+      );
+      const node = lineRefs.current[index];
+      const cue = cuesRef.current[index];
+      if (!node || !cue) return;
+      const local = Math.min(1, Math.max(0, (at - node.offsetTop) / node.offsetHeight));
+      const browse = browseRef.current;
+      browse.active = true;
+      browse.source = language;
+      browse.time = cue.start + (cue.end - cue.start) * local;
+      browse.until = performance.now() + BROWSE_MS;
+    };
+
+    const onWheel = (event) => {
+      if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      browseRef.current.speed = 0;
+      moveBy(event.deltaMode === 1 ? event.deltaY * lineHeightRef.current : event.deltaY);
+    };
+    let touch = null;
+    const onTouchStart = (event) => {
+      touch = { y: event.touches[0].clientY, at: event.timeStamp, moved: false };
+      browseRef.current.speed = 0;
+    };
+    const onTouchMove = (event) => {
+      if (!touch) return;
+      const pixels = touch.y - event.touches[0].clientY;
+      if (!touch.moved && Math.abs(pixels) < 8) return;
+      event.preventDefault();
+      const elapsed = Math.max(1, event.timeStamp - touch.at);
+      touch = { y: event.touches[0].clientY, at: event.timeStamp, moved: true, speed: (pixels / elapsed) * 16 };
+      moveBy(pixels);
+    };
+    const onTouchEnd = (event) => {
+      // El impulso del dedo sigue un poco, como en cualquier lista.
+      if (touch?.moved && event.timeStamp - touch.at < 80) browseRef.current.speed = touch.speed;
+      touch = null;
+    };
+    const surface = viewportRef.current;
+    surface?.addEventListener("wheel", onWheel, { passive: false });
+    surface?.addEventListener("touchstart", onTouchStart, { passive: true });
+    surface?.addEventListener("touchmove", onTouchMove, { passive: false });
+    surface?.addEventListener("touchend", onTouchEnd);
+
     const tick = () => {
       const viewport = viewportRef.current;
       const track = trackRef.current;
@@ -589,25 +687,41 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
         prev.cueIndex === cueIndex && prev.wordIndex === wordIndex ? prev : { cueIndex, wordIndex },
       );
 
-      const progress = currentTime < (liveCues[0]?.start ?? 0) ? 0 : cueProgress(liveCues, currentTime);
+      if (!lineHeightRef.current) {
+        const line = lineRefs.current[0];
+        lineHeightRef.current = (line && parseFloat(getComputedStyle(line).lineHeight)) || 32;
+      }
+
+      // Mientras se mueve el texto a mano, los dos idiomas muestran esa parte y
+      // el video sigue. En pausa se quedan ahí.
+      const browse = browseRef.current;
+      if (browse.active && playingRef.current && performance.now() > browse.until) browse.active = false;
+      viewport.classList.toggle("is-browsing", browse.active);
+
+      if (browse.active && browse.source === language) {
+        if (Math.abs(browse.speed) > 0.3) {
+          moveBy(browse.speed);
+          browse.speed *= 0.95;
+        }
+        track.style.transform = `translate3d(0, ${-offsetRef.current}px, 0)`;
+        rafRef.current = requestAnimationFrame(tick);
+        return;
+      }
+
+      const shownTime = browse.active ? browse.time : currentTime;
+      const progress = shownTime < (liveCues[0]?.start ?? 0) ? 0 : cueProgress(liveCues, shownTime);
       const index = Math.min(liveCues.length - 1, Math.max(0, Math.floor(progress)));
-      const nextIndex = Math.min(liveCues.length - 1, index + 1);
-      const local = progress - index;
       const currentNode = lineRefs.current[index];
-      const nextNode = lineRefs.current[nextIndex];
 
       if (currentNode) {
-        const currentCenter = currentNode.offsetTop + currentNode.offsetHeight / 2;
-        const nextCenter = nextNode
-          ? nextNode.offsetTop + nextNode.offsetHeight / 2
-          : currentCenter;
-        const targetCenter = currentCenter + (nextCenter - currentCenter) * local;
-        const target = targetCenter - viewport.clientHeight / 2;
-        const max = Math.max(0, track.scrollHeight - viewport.clientHeight);
-        const clamped = Math.min(max, Math.max(0, target));
-        const delta = clamped - offsetRef.current;
+        // Lo que se dice va en la segunda o tercera línea contando desde abajo:
+        // así lo ya dicho queda más tiempo a la vista para buscar una palabra.
+        const spokenAt = currentNode.offsetTop + currentNode.offsetHeight * Math.min(1, progress - index);
+        const delta = clampOffset(spokenAt - anchor()) - offsetRef.current;
         // Soft follow; resist tiny backward jitter while playing.
-        if (delta >= 0) {
+        if (browse.active) {
+          offsetRef.current += delta * 0.2;
+        } else if (delta >= 0) {
           offsetRef.current += delta * 0.055;
         } else if (delta < -48) {
           offsetRef.current += delta * 0.1;
@@ -620,9 +734,21 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
       rafRef.current = requestAnimationFrame(tick);
     };
 
+    // El tamaño de la letra cambia con la pantalla.
+    const remeasure = () => {
+      lineHeightRef.current = 0;
+    };
+    window.addEventListener("resize", remeasure);
     rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [structureKey, language]);
+    return () => {
+      window.removeEventListener("resize", remeasure);
+      surface?.removeEventListener("wheel", onWheel);
+      surface?.removeEventListener("touchstart", onTouchStart);
+      surface?.removeEventListener("touchmove", onTouchMove);
+      surface?.removeEventListener("touchend", onTouchEnd);
+      cancelAnimationFrame(rafRef.current);
+    };
+  }, [structureKey, language, browseRef]);
 
   if (!cues.length) {
     return <p className="panel-empty">{emptyText}</p>;
@@ -635,9 +761,10 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
       <div className="teleprompter-track" ref={trackRef}>
         {cues.map((item, index) => {
           const words = splitWords(item.text);
+          const place = index === cueIndex ? " is-active" : index < cueIndex ? " is-past" : "";
           return (
             <p
-              className="cue"
+              className={`cue${place}`}
               key={`${language}-${index}-${Number(item.start).toFixed(2)}`}
               ref={(node) => {
                 lineRefs.current[index] = node;
@@ -648,6 +775,7 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
                 const isNow = index === cueIndex && wordAt === wordIndex;
                 let classNameWord = "word";
                 if (isNow) classNameWord += " is-now";
+                else if (index === cueIndex && wordAt < wordIndex) classNameWord += " is-said";
                 if (selectedKey === key) classNameWord += " tapped";
                 if (savedWordKey === key) classNameWord += " saved-burst";
                 return (
@@ -655,6 +783,7 @@ function Teleprompter({ cues, time, language, emptyText, onWordTap, selectedKey,
                     <button
                       type="button"
                       className={classNameWord}
+                      style={isNow ? { "--word-time": `${wordSeconds(item, wordAt, words.length).toFixed(2)}s` } : undefined}
                       onClick={(event) => {
                         event.stopPropagation();
                         onWordTap?.({
@@ -1019,6 +1148,7 @@ export default function HomePage() {
   }, [talk]);
 
   const translationsRef = useRef(translations);
+  const browseRef = useRef({ active: false, source: "", time: 0, until: 0, speed: 0 });
 
   useEffect(() => {
     playbackTimeRef.current = time;
@@ -1041,6 +1171,50 @@ export default function HomePage() {
     let cancelled = false;
     let timer = 0;
     let inFlight = false;
+    // Primero en grupos de 15 líneas. Si fallan dos seguidos, de dos en dos.
+    let groupSize = 15;
+    let groupFailures = 0;
+
+    const translateOne = async ({ cue, index }) => {
+      try {
+        const response = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: cue.text, mode: "sentence", langpair: "en|es" }),
+        });
+        if (response.status === 429) {
+          translateCooldownRef.current = Date.now() + 3000;
+          return { index, spanish: "" };
+        }
+        const data = await response.json();
+        return { index, spanish: data.spanish || data.meaning || "" };
+      } catch {
+        return { index, spanish: "" };
+      }
+    };
+
+    const translateGroup = async (rows) => {
+      try {
+        const response = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "lines", lines: rows.map(({ cue }) => cue.text) }),
+        });
+        if (response.status === 429) {
+          translateCooldownRef.current = Date.now() + 3000;
+          return [];
+        }
+        const data = await response.json();
+        if (data.lines?.length !== rows.length) throw new Error("Grupo incompleto.");
+        groupFailures = 0;
+        return rows.map(({ index }, at) => ({ index, spanish: data.lines[at] }));
+      } catch {
+        groupFailures += 1;
+        if (groupFailures > 1) groupSize = 2;
+        else translateCooldownRef.current = Date.now() + 1500;
+        return [];
+      }
+    };
 
     const fillSpanish = () => {
       if (cancelled || inFlight) return;
@@ -1050,38 +1224,24 @@ export default function HomePage() {
       }
 
       const current = translationsRef.current;
-      const focus = Math.max(0, activeCueIndex(source, playbackTimeRef.current));
+      const focus = Math.max(
+        0,
+        activeCueIndex(source, browseRef.current.active ? browseRef.current.time : playbackTimeRef.current),
+      );
       const pending = source
         .map((cue, index) => ({ cue, index }))
         .filter(({ index }) => !current[index] && !translatingRef.current.has(index))
         .sort((a, b) => Math.abs(a.index - focus) - Math.abs(b.index - focus))
-        .slice(0, 2);
+        .slice(0, groupSize)
+        .sort((a, b) => a.index - b.index);
       if (!pending.length) return;
 
       inFlight = true;
       for (const row of pending) translatingRef.current.add(row.index);
 
-      Promise.all(
-        pending.map(async ({ cue, index }) => {
-          try {
-            const response = await fetch("/api/translate", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text: cue.text, mode: "sentence", langpair: "en|es" }),
-            });
-            if (response.status === 429) {
-              translateCooldownRef.current = Date.now() + 3000;
-              return { index, spanish: "" };
-            }
-            const data = await response.json();
-            return { index, spanish: data.spanish || data.meaning || "" };
-          } catch {
-            return { index, spanish: "" };
-          } finally {
-            translatingRef.current.delete(index);
-          }
-        }),
-      ).then((rows) => {
+      const work = groupSize > 2 ? translateGroup(pending) : Promise.all(pending.map(translateOne));
+      work.then((rows) => {
+        for (const row of pending) translatingRef.current.delete(row.index);
         inFlight = false;
         if (cancelled) return;
         setTranslations((prev) => {
@@ -1095,7 +1255,7 @@ export default function HomePage() {
           }
           return added ? next : prev;
         });
-        const delay = translateCooldownRef.current > Date.now() ? 3200 : 900;
+        const delay = translateCooldownRef.current > Date.now() ? 3200 : groupSize > 2 ? 250 : 900;
         timer = window.setTimeout(fillSpanish, delay);
       });
     };
@@ -1255,6 +1415,7 @@ export default function HomePage() {
     const doubleTap = wordTapRef.current.key === key && now - wordTapRef.current.at < 340;
     wordTapRef.current = { key, at: now };
 
+    browseRef.current.active = false;
     pauseAt(start);
     speakWord(cleaned, language);
 
@@ -1341,22 +1502,10 @@ export default function HomePage() {
     cardTapRef.current = { ...cardTapRef.current, timer };
   }
 
-  function handleTalkRowTap(item) {
-    const now = Date.now();
-    const doubleTap = cardTapRef.current.slug === item.url && now - cardTapRef.current.at < 340;
-    if (doubleTap) {
-      window.clearTimeout(cardTapRef.current.timer);
-      cardTapRef.current = { slug: "", at: 0, timer: 0 };
-      return;
-    }
-    cardTapRef.current = { slug: item.url, at: now, timer: 0 };
-    openTalkSoon(item);
-  }
-
-  function handleTalkPhotoTap(event, item) {
+  function handleTalkCardTap(event, item) {
     event.stopPropagation();
     const now = Date.now();
-    const key = `photo:${item.url}`;
+    const key = item.url;
     const doubleTap = cardTapRef.current.slug === key && now - cardTapRef.current.at < 340;
     if (doubleTap) {
       window.clearTimeout(cardTapRef.current.timer);
@@ -1460,6 +1609,8 @@ export default function HomePage() {
     }
   }
 
+  const controlsHidden = useAutoHide(Boolean(talk) && wideScreen && videoStarted && talk?.video?.type === "mp4", playing);
+
   if (talk) {
     const speaker = talkMeta?.speaker || talk.speaker || talk.title;
     const calling = talkMeta?.calling || talk.calling || "";
@@ -1467,7 +1618,7 @@ export default function HomePage() {
     const cinema = wideScreen && talk.video?.type === "mp4";
     const cover = cinema ? poster.replace("/full/!400,/", "/full/!1200,/") : poster;
     return (
-      <main className={`app-stage${cinema ? " is-cinema" : ""}`}>
+      <main className={`app-stage${cinema ? " is-cinema" : ""}${cinema && controlsHidden ? " is-quiet" : ""}`}>
         <header className="stage-header">
           <button
             className="back-btn"
@@ -1576,6 +1727,8 @@ export default function HomePage() {
             <Teleprompter
               cues={englishCues}
               time={time}
+              playing={playing || talk.video?.type === "youtube"}
+              browseRef={browseRef}
               language="en"
               emptyText="No hay texto en inglés para este discurso."
               onWordTap={handleWordTap}
@@ -1588,6 +1741,8 @@ export default function HomePage() {
             <Teleprompter
               cues={spanishCues}
               time={time}
+              playing={playing || talk.video?.type === "youtube"}
+              browseRef={browseRef}
               language="es"
               emptyText={
                 useGoogleSpanish || talk.needsTranslation
@@ -1678,6 +1833,54 @@ export default function HomePage() {
           ) : null}
         </div>
       </main>
+    );
+  }
+
+  function renderCard(item, conferenceLabel) {
+    const liked = Boolean(heartKey(studio, item));
+    const durationLabel = formatMinutes(studio.durations?.[item.url]) || formatMinutes(item.duration);
+    return (
+      <article className="talk-card" key={item.url}>
+        <button
+          className="talk-card-open"
+          type="button"
+          disabled={loading}
+          onClick={(event) => handleTalkCardTap(event, item)}
+        >
+          <span className="talk-card-photo">
+            <SpeakerPhoto photo={item.photo} speaker={item.speaker} />
+          </span>
+          <span className="talk-card-text">
+            <strong>{item.title}</strong>
+            <span className="talk-card-speaker">{item.speaker}</span>
+            {item.calling ? <small>{oneLineCalling(item.calling)}</small> : null}
+            {conferenceLabel || durationLabel ? (
+              <span className="talk-card-meta">
+                {conferenceLabel ? <span>{conferenceLabel}</span> : null}
+                {durationLabel ? (
+                  <span>
+                    <IconClock />
+                    {durationLabel}
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
+          </span>
+          {heartBurstId === item.url ? (
+            <span className="heart-burst" aria-hidden="true">
+              <IconHeart filled />
+            </span>
+          ) : null}
+        </button>
+        <button
+          className={`heart-btn${liked ? " liked" : ""}`}
+          type="button"
+          aria-label={liked ? "Quitar de favoritos" : "Guardar en favoritos"}
+          onClick={(event) => toggleFavorite(event, item)}
+        >
+          <IconHeart filled={liked} />
+        </button>
+      </article>
     );
   }
 
@@ -1849,22 +2052,7 @@ export default function HomePage() {
                 ))}
               </div>
               <div className="shelf">
-                {TOPICS.find((item) => item.name === topic).talks.map((item) => (
-                  <button
-                    className="shelf-card"
-                    type="button"
-                    key={item.id}
-                    disabled={loading}
-                    onClick={() => loadTalk(item.url, item)}
-                  >
-                    <span className="shelf-photo">
-                      <SpeakerPhoto photo={item.photo} speaker={item.speaker} />
-                    </span>
-                    <strong>{item.title}</strong>
-                    <span>{item.speaker}</span>
-                    <small>{item.conferenceLabel}</small>
-                  </button>
-                ))}
+                {TOPICS.find((item) => item.name === topic).talks.map((item) => renderCard(item, item.conferenceLabel))}
               </div>
             </section>
           ) : null}
@@ -1930,60 +2118,9 @@ export default function HomePage() {
           ) : null}
 
           <div className="talk-list">
-            {shownTalks.map((item) => {
-              const liked = Boolean(heartKey(studio, item));
-              const durationLabel =
-                formatMinutes(studio.durations?.[item.url]) ||
-                formatMinutes(item.duration) ||
-                "";
-              return (
-                <article className={`talk-row${item.calling ? " has-calling" : ""}`} key={item.url}>
-                  <button
-                    className="talk-row-photo"
-                    type="button"
-                    disabled={loading}
-                    aria-label={`Foto de ${item.speaker}`}
-                    onClick={(event) => handleTalkPhotoTap(event, item)}
-                  >
-                    <SpeakerPhoto photo={item.photo} speaker={item.speaker} />
-                    {heartBurstId === item.url ? (
-                      <span className="heart-burst" aria-hidden="true">
-                        <IconHeart filled />
-                      </span>
-                    ) : null}
-                  </button>
-                  <button
-                    className="talk-row-body"
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleTalkRowTap(item)}
-                  >
-                    {item.calling ? <span className="calling-pill">{oneLineCalling(item.calling)}</span> : null}
-                    <p className="talk-row-speaker">{item.speaker}</p>
-                    <p className="talk-row-title">{item.title}</p>
-                    {view !== "conference" || searching || durationLabel ? (
-                      <p className="talk-row-meta">
-                        {view !== "conference" || searching ? <span>{item.conferenceLabel}</span> : null}
-                        {durationLabel ? (
-                          <>
-                            <IconClock />
-                            {durationLabel}
-                          </>
-                        ) : null}
-                      </p>
-                    ) : null}
-                  </button>
-                  <button
-                    className={`heart-btn${liked ? " liked" : ""}`}
-                    type="button"
-                    aria-label={liked ? "Quitar de favoritos" : "Guardar en favoritos"}
-                    onClick={(event) => toggleFavorite(event, item)}
-                  >
-                    <IconHeart filled={liked} />
-                  </button>
-                </article>
-              );
-            })}
+            {shownTalks.map((item) =>
+              renderCard(item, view !== "conference" || searching ? item.conferenceLabel : ""),
+            )}
           </div>
           {visibleTalks.length > shownTalks.length ? (
             <p className="hint">

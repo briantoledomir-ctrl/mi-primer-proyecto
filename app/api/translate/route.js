@@ -1,5 +1,5 @@
 import { allowRequest, requestKey } from "../../../lib/limit.js";
-import { lookupWordMeanings, translateSentence, translateText } from "../../../lib/talk.js";
+import { lookupWordMeanings, translateLines, translateSentence, translateText } from "../../../lib/talk.js";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -14,6 +14,17 @@ export async function POST(request) {
 
   try {
     const langpair = body?.langpair === "es|en" ? "es|en" : "en|es";
+    if (body?.mode === "lines") {
+      const lines = Array.isArray(body.lines) ? body.lines.map((line) => String(line || "").trim()) : [];
+      if (!lines.length || lines.length > 15 || lines.some((line) => !line || line.length > 450)) {
+        return Response.json({ error: "No se pudo leer el texto." }, { status: 400 });
+      }
+      if (!allowRequest(`translate:lines:${requestKey(request)}`, 60)) {
+        return Response.json({ error: "Espera un momento y vuelve a intentarlo." }, { status: 429 });
+      }
+      return Response.json({ lines: await translateLines(lines) });
+    }
+
     const mode =
       body?.mode === "sentence" ? "sentence" : body?.mode === "lookup" ? "lookup" : "word";
     // Keep separate budgets so sentence prefetch does not starve word lookups.
