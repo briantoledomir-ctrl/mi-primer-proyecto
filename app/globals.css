@@ -1349,21 +1349,26 @@ button {
 .speaker-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 8px;
+  gap: 12px;
 }
 
-.speaker {
-  min-height: 52px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  color: var(--navy);
-  font-size: 16px;
+.speaker-group {
+  margin-bottom: 30px;
+}
+
+.speaker-group h3 {
+  margin: 0 0 12px;
+  font-size: 17px;
   font-weight: 600;
-  text-align: left;
-  cursor: pointer;
+  color: var(--muted);
+}
+
+.speaker-card {
+  height: 150px;
+}
+
+.speaker-card .talk-card-text strong {
+  font-size: 19px;
 }
 
 .link-btn {
@@ -1596,7 +1601,12 @@ button:focus-visible {
   }
 
   .speaker-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .speaker-card {
+    height: 176px;
   }
 
   .conference .search-wrap {

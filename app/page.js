@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LEADERS } from "../lib/leaders.js";
+import { SPEAKER_GROUPS } from "../lib/leaders.js";
 import { TOPICS } from "../lib/recommended.js";
 import {
   addVocabWord,
@@ -823,7 +823,6 @@ function phraseAround(words, wordIndex, maxWords = 4) {
 }
 
 const EMPTY_STUDIO = { hearts: {}, vocab: {}, durations: {} };
-const SPEAKERS = Object.keys(LEADERS).sort((a, b) => a.split(" ").at(-1).localeCompare(b.split(" ").at(-1), "es"));
 
 function SpeakerPhoto({ photo, speaker }) {
   const [broken, setBroken] = useState(false);
@@ -2068,13 +2067,26 @@ export default function HomePage() {
           </h2>
 
           {view === "speakers" ? (
-            <div className="speaker-grid">
-              {SPEAKERS.map((name) => (
-                <button className="speaker" type="button" key={name} onClick={() => showView("speaker", name)}>
-                  {name}
-                </button>
-              ))}
-            </div>
+            SPEAKER_GROUPS.map((group) => (
+              <section className="speaker-group" key={group.name}>
+                <h3>{group.name}</h3>
+                <div className="speaker-grid">
+                  {group.people.map((person) => (
+                    <article className="talk-card speaker-card" key={person.name}>
+                      <button className="talk-card-open" type="button" onClick={() => showView("speaker", person.name)}>
+                        <span className="talk-card-photo">
+                          <SpeakerPhoto photo={person.photo} speaker={person.name} />
+                        </span>
+                        <span className="talk-card-text">
+                          <strong>{person.name}</strong>
+                          <small>{person.calling}</small>
+                        </span>
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            ))
           ) : (
             <>
           <div className="search-wrap">
