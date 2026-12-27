@@ -80,17 +80,6 @@ button {
   line-height: 1;
 }
 
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  object-fit: contain;
-  display: block;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
 .home-toolbar {
   display: grid;
   grid-template-columns: 1.35fr 1fr;
@@ -1107,83 +1096,159 @@ button {
 }
 
 /* —— Portada —— */
-.home-hero {
-  display: grid;
-  justify-items: center;
-  gap: 16px;
-  padding: 10px 0 24px;
-  text-align: center;
-}
-
-.home-logo {
-  width: 168px;
-  height: auto;
-  aspect-ratio: 1;
-  border-radius: 23%;
-  display: block;
-  box-shadow: 0 18px 40px rgba(6, 58, 98, 0.28);
-}
-
-.home-hero h1 {
-  margin: 0;
-  font-size: 38px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
-}
-
-.home-hero-text > p {
-  margin: 8px auto 0;
-  max-width: 34ch;
-  color: var(--muted);
-  font-size: 16px;
-  line-height: 1.45;
-}
-
-.install {
-  margin-top: 16px;
-}
-
 .install-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   min-height: 44px;
-  padding: 0 20px;
+  padding: 0 12px;
   border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--electric);
-  color: #fff;
-  font-weight: 600;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 
-.install-btn svg {
-  width: 20px;
-  height: 20px;
-}
-
 .install-help {
-  margin: 14px 0 0;
+  margin: 6px auto 0;
   padding: 0;
   list-style: none;
   display: grid;
   gap: 8px;
   max-width: 46ch;
-  color: var(--navy);
+  color: var(--muted);
   font-size: 14px;
   line-height: 1.45;
   text-align: left;
 }
 
+.home-foot {
+  margin-top: 40px;
+  text-align: center;
+}
+
+.home-brand {
+  justify-content: flex-start;
+  margin: 0;
+}
+
+.home-brand img {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: block;
+}
+
+.home-bar {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
 .home-toolbar {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 0;
 }
 
 .tool-btn {
   height: 44px;
   font-size: 14px;
   cursor: pointer;
+}
+
+.home-toolbar .tool-btn {
+  flex-direction: column;
+  gap: 4px;
+  height: 58px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 14px;
+  background: transparent;
+  font-size: 12px;
+}
+
+.home-toolbar .tool-btn.active {
+  background: var(--glow);
+}
+
+/* La flecha solo cabe cuando el menú va en una línea. */
+.home-toolbar .tool-btn svg:nth-of-type(2) {
+  display: none;
+}
+
+.featured {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 400px;
+  margin: 0 0 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.featured img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 74%;
+  object-fit: cover;
+  object-position: center 25%;
+}
+
+.featured::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 26%, rgba(0, 0, 0, 0.6) 50%, #000 73%);
+}
+
+.featured-text {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1;
+  display: grid;
+  gap: 6px;
+  font-size: 15px;
+}
+
+.featured-text small {
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+.featured-text strong {
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.featured-play {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  min-height: 42px;
+  margin-top: 8px;
+  padding: 0 18px 0 10px;
+  border-radius: var(--radius-pill);
+  background: #fff;
+  color: #0b1b3f;
+  font-weight: 600;
+}
+
+.featured-play svg {
+  width: 24px;
+  height: 24px;
 }
 
 .section-heading {
@@ -1380,31 +1445,55 @@ button:focus-visible {
     padding-right: calc(28px + var(--safe-right));
   }
 
-  .home-hero {
-    grid-template-columns: auto minmax(0, 1fr);
-    justify-items: start;
+  .home-bar {
+    grid-template-columns: auto auto;
+    justify-content: space-between;
     align-items: center;
-    gap: 36px;
-    padding: 24px 0 36px;
-    text-align: left;
-  }
-
-  .home-logo {
-    width: 230px;
-  }
-
-  .home-hero h1 {
-    font-size: 58px;
-  }
-
-  .home-hero-text > p {
-    margin: 12px 0 0;
-    font-size: 19px;
+    margin-bottom: 26px;
   }
 
   .home-toolbar {
-    grid-template-columns: repeat(4, 1fr);
-    margin-bottom: 32px;
+    display: flex;
+  }
+
+  .home-toolbar .tool-btn {
+    flex-direction: row;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: var(--radius-pill);
+    font-size: 14px;
+  }
+
+  .home-toolbar .tool-btn svg:nth-of-type(2) {
+    display: block;
+  }
+
+  .featured {
+    height: 380px;
+    margin-bottom: 38px;
+  }
+
+  .featured img {
+    width: 66%;
+    height: 100%;
+  }
+
+  .featured::after {
+    background: linear-gradient(to right, transparent 26%, rgba(0, 0, 0, 0.5) 44%, #000 65%);
+  }
+
+  .featured-text {
+    left: 56%;
+    right: 36px;
+    top: 0;
+    bottom: 0;
+    align-content: center;
+    gap: 10px;
+    font-size: 17px;
+  }
+
+  .featured-text strong {
+    font-size: 36px;
   }
 
   .topics,
@@ -1486,16 +1575,12 @@ button:focus-visible {
     max-width: 1240px;
   }
 
-  .home-logo {
-    width: 280px;
+  .featured {
+    height: 460px;
   }
 
-  .home-hero {
-    gap: 52px;
-  }
-
-  .home-hero h1 {
-    font-size: 72px;
+  .featured-text strong {
+    font-size: 48px;
   }
 
   .talk-list {
@@ -1514,7 +1599,9 @@ button:focus-visible {
   .talk-row:hover {
     transform: translateY(-2px);
   }
+}
 
+@media (min-width: 1024px) and (orientation: landscape) {
   .app-stage {
     max-width: 1500px;
     display: grid;
@@ -1549,4 +1636,234 @@ button:focus-visible {
   .lang-es .cue {
     font-size: 23px;
   }
+}
+
+/* —— Pantalla completa en computador ——
+   La caja del video va corrida a la izquierda: recorta los lados de la imagen y
+   deja a quien habla, que está en el centro, sobre el tercio izquierdo. */
+.app-stage.is-cinema {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: block;
+  max-width: none;
+  height: auto;
+  padding: 0;
+  background: #000;
+  color: #fff;
+}
+
+.is-cinema .stage-video {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -8vw;
+  width: 78vw;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  aspect-ratio: auto;
+  align-self: stretch;
+  border-radius: 0;
+  background: #000;
+}
+
+.is-cinema .stage-video video {
+  object-position: center 30%;
+}
+
+.is-cinema .video-play-overlay {
+  background-color: #000;
+}
+
+.is-cinema .video-play-btn {
+  width: 84px;
+  height: 84px;
+}
+
+/* Difuminado a negro. Va encima del video y no estorba los clics. */
+.is-cinema .stage-video::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      to right,
+      transparent 46%,
+      rgba(0, 0, 0, 0.16) 54%,
+      rgba(0, 0, 0, 0.45) 63%,
+      rgba(0, 0, 0, 0.76) 73%,
+      rgba(0, 0, 0, 0.94) 84%,
+      #000 94%
+    ),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent 18%, transparent 76%, rgba(0, 0, 0, 0.72));
+}
+
+.is-cinema .stage-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: 52vw;
+  grid-template-columns: 44px minmax(0, 1fr);
+  padding: 22px 28px;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.is-cinema .stage-header > span {
+  display: none;
+}
+
+.is-cinema .stage-heading {
+  text-align: left;
+}
+
+.is-cinema .stage-heading strong,
+.is-cinema .back-btn {
+  color: #fff;
+}
+
+.is-cinema .stage-heading span {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.is-cinema .stage-sheet {
+  position: absolute;
+  top: 5vh;
+  right: 3.5vw;
+  bottom: 5vh;
+  z-index: 4;
+  width: 41vw;
+  height: auto;
+  background: transparent;
+  gap: 3vh;
+}
+
+.is-cinema .stage-note {
+  color: rgba(255, 255, 255, 0.66);
+  text-align: left;
+}
+
+.is-cinema .cue {
+  color: #fff;
+  font-size: clamp(25px, 2.15vw, 44px);
+}
+
+.is-cinema .lang-es .cue {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: clamp(21px, 1.75vw, 36px);
+}
+
+.is-cinema .cue button.word.is-now,
+.is-cinema .cue button.word.tapped {
+  color: #fff;
+  background: #2864d9;
+  box-shadow: 0 0 22px rgba(47, 107, 255, 0.55);
+}
+
+.is-cinema .vocab-peek {
+  margin: 0 16px;
+  border-color: rgba(255, 255, 255, 0.14);
+  background: #14181f;
+  box-shadow: none;
+}
+
+.is-cinema .vocab-peek-word,
+.is-cinema .vocab-peek-meaning {
+  color: #fff;
+}
+
+.is-cinema .vocab-peek-meaning small,
+.is-cinema .vocab-peek-senses {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.is-cinema .vocab-peek-bar strong,
+.is-cinema .vocab-peek-bar strong svg,
+.is-cinema .vocab-peek-bar button {
+  color: #8db1ff;
+}
+
+.is-cinema .vocab-peek-save {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: transparent;
+  color: #fff;
+}
+
+.cinema-controls {
+  position: absolute;
+  left: 28px;
+  bottom: 22px;
+  z-index: 5;
+  width: calc(50vw - 28px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cinema-controls button {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+
+.cinema-controls button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.cinema-controls button.is-off {
+  opacity: 0.45;
+}
+
+.cinema-controls svg {
+  width: 24px;
+  height: 24px;
+}
+
+.cinema-clock {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cinema-controls input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: linear-gradient(
+      to right,
+      #fff var(--played),
+      rgba(255, 255, 255, 0.32) var(--played)
+    )
+    center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+
+.cinema-controls input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.cinema-controls input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
 }

@@ -30,20 +30,6 @@ function IconPeople() {
   );
 }
 
-function IconDownload() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19.5h14"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function IconCalendar() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -116,6 +102,28 @@ function IconPlay() {
   );
 }
 
+function IconPause() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M7.5 6h3v12h-3zM13.5 6h3v12h-3z" />
+    </svg>
+  );
+}
+
+function IconFullscreen() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function IconSpeaker() {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -167,6 +175,84 @@ function formatMinutes(seconds) {
   const value = Number(seconds) || 0;
   if (value <= 0) return "";
   return `${Math.max(1, Math.round(value / 60))} min`;
+}
+
+function formatClock(seconds) {
+  const value = Math.max(0, Math.floor(Number(seconds) || 0));
+  return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+}
+
+// En computador (y tablet acostada) el video ocupa toda la pantalla.
+const CINEMA_QUERY = "(min-width: 1024px) and (min-height: 521px) and (orientation: landscape)";
+
+function useCinema() {
+  const [matches, setMatches] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia(CINEMA_QUERY);
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return matches;
+}
+
+function CinemaControls({ videoRef, time, duration, playing }) {
+  const [muted, setMuted] = useState(false);
+  return (
+    <div className="cinema-controls">
+      <button
+        type="button"
+        aria-label={playing ? "Pausar" : "Reproducir"}
+        onClick={() => {
+          const video = videoRef.current;
+          if (!video) return;
+          if (video.paused) video.play().catch(() => {});
+          else video.pause();
+        }}
+      >
+        {playing ? <IconPause /> : <IconPlay />}
+      </button>
+      <span className="cinema-clock">{formatClock(time)}</span>
+      <input
+        type="range"
+        min="0"
+        max={Math.max(1, Math.floor(duration || 0))}
+        step="1"
+        value={Math.floor(time)}
+        aria-label="Avance del video"
+        aria-valuetext={`${formatClock(time)} de ${formatClock(duration)}`}
+        style={{ "--played": `${duration ? Math.min(100, (time / duration) * 100) : 0}%` }}
+        onChange={(event) => {
+          if (videoRef.current) videoRef.current.currentTime = Number(event.target.value);
+        }}
+      />
+      <span className="cinema-clock">{formatClock(duration)}</span>
+      <button
+        type="button"
+        className={muted ? "is-off" : ""}
+        aria-label={muted ? "Activar sonido" : "Silenciar"}
+        onClick={() => {
+          const video = videoRef.current;
+          if (!video) return;
+          video.muted = !video.muted;
+          setMuted(video.muted);
+        }}
+      >
+        <IconSpeaker />
+      </button>
+      <button
+        type="button"
+        aria-label="Pantalla completa"
+        onClick={() => {
+          if (document.fullscreenElement) document.exitFullscreen();
+          else document.documentElement.requestFullscreen?.().catch(() => {});
+        }}
+      >
+        <IconFullscreen />
+      </button>
+    </div>
+  );
 }
 
 function fold(value) {
@@ -660,8 +746,7 @@ function InstallButton() {
           setPrompt(null);
         }}
       >
-        <IconDownload />
-        Instalar la app
+        Instalar en este dispositivo
       </button>
       {helpOpen ? (
         <ul className="install-help">
@@ -700,6 +785,7 @@ export default function HomePage() {
   // Vista de la portada: "conference", "speakers", "speaker" o "favorites".
   const [view, setView] = useState("conference");
   const [speakerName, setSpeakerName] = useState("");
+  const [featured, setFeatured] = useState(null);
   const [topic, setTopic] = useState(TOPICS[0].name);
   const [catalog, setCatalog] = useState({});
   const [backupNote, setBackupNote] = useState("");
@@ -710,6 +796,9 @@ export default function HomePage() {
   const [meaningCache, setMeaningCache] = useState({});
   const [heartBurstId, setHeartBurstId] = useState("");
   const [videoStarted, setVideoStarted] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const wideScreen = useCinema();
   const videoRef = useRef(null);
   const sessionSheetRef = useRef(null);
   const sessionTouchRef = useRef({ startY: 0 });
@@ -834,6 +923,14 @@ export default function HomePage() {
   }, [talk, translations]);
 
   const useGoogleSpanish = Boolean(talk && talk.spokenLanguage !== "es");
+
+  // Cada día se destaca uno de los recomendados.
+  useEffect(() => {
+    const talks = TOPICS.flatMap((item) => item.talks);
+    const today = new Date();
+    const day = Math.floor(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / 86400000);
+    setFeatured(talks[(day * 7) % talks.length]);
+  }, []);
 
   useEffect(() => {
     if (process.env.NODE_ENV === "production") navigator.serviceWorker?.register("/sw.js").catch(() => {});
@@ -1308,6 +1405,10 @@ export default function HomePage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "No se pudo cargar el discurso.");
       setUrl(value);
+      // La calidad se elige una sola vez, para no reiniciar el video si cambia la ventana.
+      if (data.video?.srcHigh && window.matchMedia(CINEMA_QUERY).matches) data.video.src = data.video.srcHigh;
+      setPlaying(false);
+      setVideoDuration(data.duration || 0);
       setTalk(data);
       if (meta) setTalkMeta(meta);
       if (data?.duration && meta?.url) {
@@ -1361,8 +1462,10 @@ export default function HomePage() {
     const speaker = talkMeta?.speaker || talk.speaker || talk.title;
     const calling = talkMeta?.calling || talk.calling || "";
     const poster = talkMeta?.photo || talk.photo || "";
+    const cinema = wideScreen && talk.video?.type === "mp4";
+    const cover = cinema ? poster.replace("/full/!400,/", "/full/!1200,/") : poster;
     return (
-      <main className="app-stage">
+      <main className={`app-stage${cinema ? " is-cinema" : ""}`}>
         <header className="stage-header">
           <button
             className="back-btn"
@@ -1389,13 +1492,27 @@ export default function HomePage() {
               <video
                 ref={videoRef}
                 src={talk.video.src}
-                poster={poster || undefined}
-                controls={videoStarted}
+                poster={cover || undefined}
+                controls={videoStarted && !cinema}
                 playsInline
                 preload="metadata"
-                onPlay={() => setVideoStarted(true)}
+                onPlay={() => {
+                  setVideoStarted(true);
+                  setPlaying(true);
+                }}
+                onPause={() => setPlaying(false)}
+                onClick={
+                  cinema
+                    ? (event) => {
+                        const video = event.currentTarget;
+                        if (video.paused) video.play().catch(() => {});
+                        else video.pause();
+                      }
+                    : undefined
+                }
                 onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
                 onLoadedMetadata={(event) => {
+                  setVideoDuration(event.currentTarget.duration || 0);
                   if (talkMeta?.url) rememberTalkDuration(talkMeta.url, event.currentTarget.duration);
                 }}
               />
@@ -1404,7 +1521,7 @@ export default function HomePage() {
                   className="video-play-overlay"
                   type="button"
                   aria-label="Reproducir"
-                  style={poster ? { backgroundImage: `url(${poster})` } : undefined}
+                  style={cover ? { backgroundImage: `url(${cover})` } : undefined}
                   onClick={() => {
                     const video = videoRef.current;
                     setVideoStarted(true);
@@ -1442,6 +1559,10 @@ export default function HomePage() {
             <p className="panel-empty">Este discurso no trae video.</p>
           )}
         </section>
+
+        {cinema && videoStarted ? (
+          <CinemaControls videoRef={videoRef} time={time} duration={videoDuration} playing={playing} />
+        ) : null}
 
         <div className="stage-sheet">
           {talk.approximateTiming && talk.video ? (
@@ -1560,14 +1681,11 @@ export default function HomePage() {
 
   return (
     <main className="app-home">
-      <header className="home-hero">
-        <img className="home-logo" src="/logo.webp" alt="" width={640} height={640} />
-        <div className="home-hero-text">
-          <h1>Discurso</h1>
-          <p>Mira el discurso, sigue las palabras en inglés y léelas en español al mismo tiempo.</p>
-          <InstallButton />
-        </div>
-      </header>
+      <header className="home-bar">
+      <div className="home-brand">
+        <img src="/logo.webp" alt="" width={36} height={36} />
+        <h1>Discurso</h1>
+      </div>
 
       <nav className="home-toolbar" aria-label="Secciones">
         <button
@@ -1613,6 +1731,7 @@ export default function HomePage() {
           Vocabulario
         </button>
       </nav>
+      </header>
 
       {vocabOpen ? (
         <section className="sheet vocab-sheet">
@@ -1683,6 +1802,34 @@ export default function HomePage() {
         <>
           {view === "conference" && !query.trim() ? (
             <section className="recommended" aria-labelledby="recomendados">
+              {featured ? (
+                <button
+                  className="featured"
+                  type="button"
+                  disabled={loading}
+                  onClick={() => loadTalk(featured.url, featured)}
+                >
+                  <img
+                    src={featured.photo.replace("/full/!400,/", "/full/!1200,/")}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    onError={(event) => {
+                      event.currentTarget.style.visibility = "hidden";
+                    }}
+                  />
+                  <span className="featured-text">
+                    <small>Discurso del día</small>
+                    <strong>{featured.title}</strong>
+                    <span>
+                      {featured.speaker} · {featured.conferenceLabel}
+                    </span>
+                    <span className="featured-play">
+                      <IconPlay />
+                      Ver discurso
+                    </span>
+                  </span>
+                </button>
+              ) : null}
               <h2 className="section-heading" id="recomendados">
                 Recomendados
               </h2>
@@ -1853,6 +2000,10 @@ export default function HomePage() {
         </section>
         </>
       )}
+
+      <footer className="home-foot">
+        <InstallButton />
+      </footer>
 
       {sessionsOpen ? (
         <div
